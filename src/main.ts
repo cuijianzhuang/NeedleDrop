@@ -5,14 +5,28 @@ import './style.css'
 import './assets/fonts/fonts.css'
 import App from './App.vue'
 import { updateCanonicalLink } from './utils/seo'
+import { loadSiteConfig, applyUmami } from './config/site'
+import { useSiteStore } from './store/siteStore'
 
-const app = createApp(App)
-const pinia = createPinia()
+async function bootstrap() {
+  // Runtime configuration first: /site.json decides title, media base,
+  // stats and analytics for this deployment (see src/config/site.ts).
+  const config = await loadSiteConfig()
 
-app.use(pinia)
-app.use(router)
+  const app = createApp(App)
+  const pinia = createPinia()
 
-// Initialize canonical link
-updateCanonicalLink(window.location.pathname)
+  app.use(pinia)
+  app.use(router)
 
-app.mount('#app')
+  useSiteStore(pinia).refresh()
+  document.title = config.title
+  applyUmami(config)
+
+  // Initialize canonical link
+  updateCanonicalLink(window.location.pathname)
+
+  app.mount('#app')
+}
+
+void bootstrap()

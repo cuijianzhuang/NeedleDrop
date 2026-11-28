@@ -2,7 +2,7 @@
   <div class="app-container relative">
     <!-- Fixed title area -->
     <div class="title-container fixed z-10 top-0 left-0 right-0">
-      <h1>Vinyl Vue</h1>
+      <h1>{{ siteStore.title }}</h1>
     </div>
 
     <!-- Content area - only this part changes with the route -->
@@ -18,22 +18,30 @@
   <!-- Footer area - fixed at the bottom -->
   <div class="footer fixed z-10 bottom-0 left-0 right-0">
     <div class="flex justify-end w-full px-4 items-center">
-      <p class="text-sm footer-item flex items-center">
-        <span class="online-dot"></span>
-        Listening: {{ statsLoading ? '-' : (typeof activeUsers === 'number' ? activeUsers + 1 : activeUsers) }}
+      <template v-if="siteStore.hasStats">
+        <p class="text-sm footer-item flex items-center">
+          <span class="online-dot"></span>
+          Listening: {{ statsLoading ? '-' : (typeof activeUsers === 'number' ? activeUsers + 1 : activeUsers) }}
+        </p>
+        <p class="text-sm footer-item">|</p>
+        <p class="text-sm footer-item">Today: {{ statsLoading ? '-' : (typeof todayVisitors === 'number' ? Math.max(todayVisitors, 1) : todayVisitors) }}</p>
+        <p class="text-sm footer-item">|</p>
+        <p class="text-sm footer-item">History: {{ statsLoading ? '-' : totalVisitors }}</p>
+        <p class="text-sm footer-item">|</p>
+      </template>
+      <p v-if="siteStore.config.authorName" class="text-sm footer-item">
+        <a v-if="siteStore.config.authorUrl" :href="siteStore.config.authorUrl" target="_blank" class="github-link">crafted by {{ siteStore.config.authorName }}</a>
+        <span v-else>crafted by {{ siteStore.config.authorName }}</span>
       </p>
-      <p class="text-sm footer-item">|</p>
-      <p class="text-sm footer-item">Today: {{ statsLoading ? '-' : (typeof todayVisitors === 'number' ? Math.max(todayVisitors, 1) : todayVisitors) }}</p>
-      <p class="text-sm footer-item">|</p>
-      <p class="text-sm footer-item">History: {{ statsLoading ? '-' : totalVisitors }}</p>
-      <p class="text-sm footer-item">|</p>
-      <p class="text-sm footer-item"><a href="https://ventuss.xyz" target="_blank" class="github-link">crafted by ventuss</a></p>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue';
+import { useSiteStore } from './store/siteStore';
+
+const siteStore = useSiteStore();
 
 // Statistics data
 const totalVisitors = ref<number | string>('-');
@@ -48,8 +56,14 @@ const fetchStats = async () => {
     statsLoading.value = true;
     statsError.value = null;
     
-    // Fetch real data from the Worker
-    const statsApiUrl = import.meta.env.VITE_STATS_API_URL || 'https://vinyl-vue-stats.ventuss.workers.dev/api/stats';
+    // Fetch real data from the configured stats endpoint (site.json /
+    // VITE_STATS_API_URL). When none is configured the footer hides the
+    // stats segment entirely instead of showing placeholder dashes.
+    const statsApiUrl = siteStore.statsApiUrl;
+    if (!statsApiUrl) {
+      statsLoading.value = false;
+      return;
+    }
     const response = await fetch(statsApiUrl);
     
     if (!response.ok) {
