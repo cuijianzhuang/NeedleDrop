@@ -131,15 +131,18 @@ onMounted(async () => {
 
 <style scoped>
 .browse {
-  position: relative;
-  height: 100%;
+  /* Full-bleed: the browse stage covers the whole viewport in black
+     (title and footer float above it), matching the reference site.
+     Other routes keep the framed layout. */
+  position: fixed;
+  inset: 0;
   display: flex;
   flex-direction: column;
   background: #000;
 }
 .browse-toolbar {
   position: absolute;
-  top: 64px;
+  top: 96px;
   left: 0;
   right: 0;
   z-index: 20;
@@ -236,7 +239,7 @@ onMounted(async () => {
 .grid-scroll {
   flex: 1;
   overflow-y: auto;
-  padding: 128px 30px 72px;
+  padding: 156px 30px 72px;
 }
 .artist-group {
   margin-bottom: 28px;
