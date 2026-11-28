@@ -5,6 +5,8 @@ import { ref, computed, watch, watchEffect, onMounted, onUnmounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useLibraryStore } from '@/store/libraryStore';
 import { usePlayerStore, readLastPlayed } from '@/store/playerStore'; // Import the player store
+import { useSiteStore } from '@/store/siteStore';
+import IpodPlayer from '@/components/IpodPlayer.vue';
 import { PLAY_MODE_LABELS } from '@/utils/libraryView';
 import type { Album } from '@/services/musicService';
 
@@ -24,6 +26,8 @@ const route = useRoute();
 const router = useRouter(); // Add router instance
 const libraryStore = useLibraryStore();
 const playerStore = usePlayerStore(); // Get instance of player store
+const siteStore = useSiteStore();
+const isIpodSkin = computed(() => siteStore.config.playerSkin === 'ipod');
 
 // Prioritize albumId from props, otherwise use the route parameter
 const albumId = computed(() => props.albumId || route.params.albumId as string);
@@ -409,8 +413,12 @@ onUnmounted(() => {
 </script>
 
 <template>
+  <!-- iPod skin (site.json playerSkin: "ipod", DESIGN.md §5.1b batch 3b).
+       The audio elements below stay mounted for both skins. -->
+  <IpodPlayer v-if="isIpodSkin" />
+
   <!-- Body area: use specified container and styles -->
-  <div class="body-container flex items-center justify-center overflow-visible pt-[120px] pl-[60px] pr-[60px] pb-[60px]">
+  <div v-else class="body-container flex items-center justify-center overflow-visible pt-[120px] pl-[60px] pr-[60px] pb-[60px]">
     <!-- Loading state -->
     <div v-if="!localCurrentAlbum && !currentAlbumFromStore" class="loading-state">
       <p>Loading Album...</p>
