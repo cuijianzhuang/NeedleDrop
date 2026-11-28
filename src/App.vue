@@ -33,6 +33,8 @@
         <a v-if="siteStore.config.authorUrl" :href="siteStore.config.authorUrl" target="_blank" class="github-link">crafted by {{ siteStore.config.authorName }}</a>
         <span v-else>crafted by {{ siteStore.config.authorName }}</span>
       </p>
+      <p v-if="siteStore.config.authorName" class="text-sm footer-item">|</p>
+      <p class="text-sm footer-item"><router-link to="/about" class="github-link">about</router-link></p>
     </div>
   </div>
 </template>

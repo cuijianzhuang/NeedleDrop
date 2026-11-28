@@ -1,5 +1,35 @@
 import { defineStore } from 'pinia';
 import type { Album, Song } from '@/services/musicService';
+import { nextIndexOnEnded, PLAY_MODES, type PlayMode } from '@/utils/libraryView';
+
+const PLAY_MODE_KEY = 'needledrop:playMode';
+const LAST_PLAYED_KEY = 'needledrop:lastPlayed';
+
+export interface LastPlayed {
+  albumId: string;
+  trackIndex: number;
+  currentTime: number;
+}
+
+function readPlayMode(): PlayMode {
+  try {
+    const value = localStorage.getItem(PLAY_MODE_KEY) as PlayMode | null;
+    return value && PLAY_MODES.includes(value) ? value : 'sequence';
+  } catch {
+    return 'sequence';
+  }
+}
+
+export function readLastPlayed(): LastPlayed | null {
+  try {
+    const raw = localStorage.getItem(LAST_PLAYED_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as LastPlayed;
+    return typeof parsed.albumId === 'string' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
 
 // Define the state structure for the player
 interface PlayerState {
@@ -9,7 +39,7 @@ interface PlayerState {
   currentTime: number;
   duration: number;
   volume: number;
-  // TODO: Add other states like loop mode, shuffle mode if needed
+  playMode: PlayMode;
 }
 
 export const usePlayerStore = defineStore('player', {
@@ -20,6 +50,7 @@ export const usePlayerStore = defineStore('player', {
     currentTime: 0,
     duration: 0,
     volume: 0.8, // Default volume
+    playMode: readPlayMode(),
   }),
 
   getters: {
@@ -96,6 +127,55 @@ export const usePlayerStore = defineStore('player', {
         this.currentTrackIndex = (this.currentTrackIndex + 1) % totalTracks;
         this.play(); // Automatically play the next track
       }
+    },
+
+    // Cycle 顺序 → 单曲循环 → 随机, persisted across visits
+    cyclePlayMode() {
+      const idx = PLAY_MODES.indexOf(this.playMode);
+      this.playMode = PLAY_MODES[(idx + 1) % PLAY_MODES.length];
+      try {
+        localStorage.setItem(PLAY_MODE_KEY, this.playMode);
+      } catch { /* storage unavailable */ }
+    },
+
+    // Jump to a specific track in the current album (e.g. /album/:id?track=n)
+    selectTrack(index: number) {
+      if (!this.currentAlbum) return;
+      if (index < 0 || index >= this.currentAlbum.songs.length) return;
+      this.currentTrackIndex = index;
+      this.currentTime = 0;
+    },
+
+    // Called when a track finishes: apply the play mode.
+    // Returns false when playback should stop (sequence mode, album over).
+    advanceOnEnded(): boolean {
+      if (!this.currentAlbum || !this.isTrackLoaded) return false;
+      const next = nextIndexOnEnded(
+        this.playMode,
+        this.currentTrackIndex,
+        this.currentAlbum.songs.length,
+      );
+      if (next === -1) {
+        this.isPlaying = false;
+        return false;
+      }
+      this.currentTrackIndex = next;
+      this.currentTime = 0;
+      this.play();
+      return true;
+    },
+
+    // Persist where the listener left off (restored on /playing, never autoplays)
+    saveLastPlayed() {
+      if (!this.currentAlbum || this.currentTrackIndex < 0) return;
+      const data: LastPlayed = {
+        albumId: this.currentAlbum.id,
+        trackIndex: this.currentTrackIndex,
+        currentTime: Math.floor(this.currentTime),
+      };
+      try {
+        localStorage.setItem(LAST_PLAYED_KEY, JSON.stringify(data));
+      } catch { /* storage unavailable */ }
     },
 
     // Action to play the previous track
