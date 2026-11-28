@@ -4,15 +4,60 @@
       <!-- Screen -->
       <div class="ipod-screen">
         <div class="ipod-statusbar">
-          <span class="ipod-status-title">Now Playing</span>
+          <span class="ipod-status-title">{{ statusTitle }}</span>
           <span class="ipod-status-icons">
             <span>{{ playerStore.isPlaying ? '▶' : '❚❚' }}</span>
             <span class="ipod-battery" aria-hidden="true"></span>
           </span>
         </div>
 
+        <!-- Main menu (like the reference iPod): list left, artwork right -->
+        <div v-if="screen === 'menu'" class="ipod-menu">
+          <div class="ipod-menu-list">
+            <div
+              v-for="(item, idx) in menuItems"
+              :key="item.id"
+              class="ipod-menu-row"
+              :class="{ selected: idx === menuIndex }"
+              @click="menuIndex = idx; activateMenuItem(item.id)"
+            >
+              <span>{{ item.label }}</span>
+              <span class="ipod-menu-arrow">›</span>
+            </div>
+          </div>
+          <img
+            v-if="menuPreview"
+            :src="menuPreview"
+            alt=""
+            class="ipod-menu-art"
+            draggable="false"
+          />
+        </div>
+
+        <!-- Album list -->
+        <div v-else-if="screen === 'albums'" ref="listEl" class="ipod-list">
+          <div
+            v-for="(a, idx) in allAlbums"
+            :key="a.id"
+            class="ipod-list-row"
+            :class="{ selected: idx === albumsIndex, playing: a.id === album?.id }"
+            @click="albumsIndex = idx; openAlbumAt(idx)"
+          >
+            <span class="ipod-list-title">{{ a.title }}</span>
+            <span class="ipod-list-sub">{{ a.artist }}</span>
+          </div>
+        </div>
+
+        <!-- About -->
+        <div v-else-if="screen === 'about'" class="ipod-about">
+          <p class="ipod-about-title">{{ siteStore.title }}</p>
+          <p v-if="siteStore.config.description" class="ipod-about-line">{{ siteStore.config.description }}</p>
+          <p class="ipod-about-line">{{ allAlbums.length }} albums · {{ totalTracks }} songs</p>
+          <p v-if="siteStore.config.authorName" class="ipod-about-line">crafted by {{ siteStore.config.authorName }}</p>
+        </div>
+
         <!-- Track list mode (center button toggles) -->
-        <div v-if="showList" class="ipod-list">
+        <div v-else-if="screen === 'tracks'" ref="listEl" class="ipod-list">
           <div
             v-for="(song, idx) in songs"
             :key="song.track"
@@ -27,7 +72,7 @@
         </div>
 
         <!-- Now playing mode -->
-        <div v-else class="ipod-now">
+        <div v-else-if="screen === 'now'" class="ipod-now">
           <div class="ipod-cover-wrap">
             <img
               v-if="album"
@@ -55,8 +100,8 @@
           </div>
         </div>
 
-        <!-- Bottom bar: volume while adjusting, progress otherwise -->
-        <div class="ipod-bottombar">
+        <!-- Bottom bar (Now Playing only): volume while adjusting, progress otherwise -->
+        <div v-if="screen === 'now'" class="ipod-bottombar">
           <template v-if="adjustingVolume">
             <span class="ipod-bar-mark">−</span>
             <div class="ipod-bar"><div class="ipod-bar-fill volume" :style="{ width: volumePct }"></div></div>
@@ -93,24 +138,33 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { usePlayerStore } from '../store/playerStore'
+import { useLibraryStore } from '../store/libraryStore'
 import { useSiteStore } from '../store/siteStore'
 import { PLAY_MODE_LABELS } from '../utils/libraryView'
 import { angleFromCenter, deltaAngle, volumeFromDrag } from '../utils/ipodWheel'
 
 const router = useRouter()
 const playerStore = usePlayerStore()
+const libraryStore = useLibraryStore()
 const siteStore = useSiteStore()
 
 const album = computed(() => playerStore.currentAlbum)
 const songs = computed(() => album.value?.songs ?? [])
 const currentSong = computed(() => playerStore.currentSong)
+const allAlbums = computed(() => libraryStore.getAllAlbums)
+const totalTracks = computed(() => allAlbums.value.reduce((n, a) => n + a.songs.length, 0))
 
 const wheelStyle = computed(() => {
   const color = siteStore.config.wheelColor
-  return color ? { background: color } : {}
+  if (!color) return {}
+  // Reference wheel is a red gradient (#e52d27 -> #b91d1d); derive the
+  // same light-to-dark gradient from whatever base colour is configured.
+  return {
+    background: `linear-gradient(180deg, color-mix(in srgb, ${color} 88%, white), color-mix(in srgb, ${color} 68%, black))`,
+  }
 })
 
 const progressPct = computed(() => {
@@ -125,50 +179,155 @@ const remaining = computed(() => {
 })
 const volumePct = computed(() => `${Math.round(playerStore.volume * 100)}%`)
 
-// --- Track list mode ---
-const showList = ref(false)
+// --- Screen state machine: now ⇄ menu → albums / about / tracks ---
+type Screen = 'now' | 'menu' | 'tracks' | 'albums' | 'about'
+const screen = ref<Screen>('now')
 const listIndex = ref(0)
+const menuIndex = ref(0)
+const albumsIndex = ref(0)
+const listEl = ref<HTMLElement | null>(null)
 
-watch(showList, (open) => {
-  if (open) listIndex.value = Math.max(0, playerStore.currentTrackIndex)
+const statusTitle = computed(() => {
+  switch (screen.value) {
+    case 'menu': return siteStore.title
+    case 'tracks': return album.value?.title ?? 'Songs'
+    case 'albums': return 'Albums'
+    case 'about': return 'About'
+    default: return 'Now Playing'
+  }
 })
+
+type MenuItemId = 'coverflow' | 'albums' | 'shuffle' | 'about' | 'now'
+const menuItems = computed<{ id: MenuItemId; label: string }[]>(() => {
+  const items: { id: MenuItemId; label: string }[] = [
+    { id: 'coverflow', label: 'Cover Flow' },
+    { id: 'albums', label: 'Albums' },
+    { id: 'shuffle', label: 'Shuffle Songs' },
+    { id: 'about', label: 'About' },
+  ]
+  if (currentSong.value) items.push({ id: 'now', label: 'Now Playing' })
+  return items
+})
+const menuPreview = computed(
+  () => album.value?.coverSrc ?? allAlbums.value[0]?.coverSrc ?? '',
+)
+
+watch(screen, (s) => {
+  if (s === 'tracks') listIndex.value = Math.max(0, playerStore.currentTrackIndex)
+  if (s === 'albums') {
+    const idx = allAlbums.value.findIndex((a) => a.id === album.value?.id)
+    albumsIndex.value = idx >= 0 ? idx : 0
+  }
+  if (s === 'menu') menuIndex.value = 0
+})
+
+function scrollSelectedIntoView() {
+  nextTick(() => {
+    listEl.value?.querySelector('.selected')?.scrollIntoView({ block: 'nearest' })
+  })
+}
 
 function chooseTrack(idx: number) {
   playerStore.selectTrack(idx)
   playerStore.play()
   playerStore.saveLastPlayed()
-  showList.value = false
+  screen.value = 'now'
+}
+
+function openAlbumAt(idx: number) {
+  const target = allAlbums.value[idx]
+  if (!target) return
+  if (target.id !== album.value?.id) {
+    playerStore.loadAlbum(target)
+    router.replace(`/album/${target.id}`)
+  }
+  screen.value = 'tracks'
+  listIndex.value = 0
+}
+
+function activateMenuItem(id: MenuItemId) {
+  switch (id) {
+    case 'coverflow':
+      router.push('/')
+      break
+    case 'albums':
+      screen.value = 'albums'
+      scrollSelectedIntoView()
+      break
+    case 'shuffle': {
+      const pool = allAlbums.value
+      if (pool.length === 0) break
+      const pick = pool[Math.floor(Math.random() * pool.length)]
+      playerStore.loadAlbum(pick)
+      router.replace(`/album/${pick.id}`)
+      playerStore.selectTrack(Math.floor(Math.random() * pick.songs.length))
+      playerStore.play()
+      playerStore.saveLastPlayed()
+      screen.value = 'now'
+      break
+    }
+    case 'about':
+      screen.value = 'about'
+      break
+    case 'now':
+      screen.value = 'now'
+      break
+  }
 }
 
 function onCenter() {
-  if (showList.value) chooseTrack(listIndex.value)
-  else showList.value = true
+  switch (screen.value) {
+    case 'now':
+      screen.value = 'tracks'
+      scrollSelectedIntoView()
+      break
+    case 'tracks':
+      chooseTrack(listIndex.value)
+      break
+    case 'menu':
+      activateMenuItem(menuItems.value[menuIndex.value].id)
+      break
+    case 'albums':
+      openAlbumAt(albumsIndex.value)
+      break
+    case 'about':
+      screen.value = 'menu'
+      break
+  }
 }
 
 function onMenu() {
-  if (showList.value) showList.value = false
-  else router.push('/')
+  if (screen.value === 'menu') router.push('/')
+  else screen.value = 'menu'
+}
+
+function moveSelection(dir: number) {
+  if (screen.value === 'tracks') {
+    listIndex.value = (listIndex.value + dir + songs.value.length) % songs.value.length
+    scrollSelectedIntoView()
+  } else if (screen.value === 'menu') {
+    const n = menuItems.value.length
+    menuIndex.value = (menuIndex.value + dir + n) % n
+  } else if (screen.value === 'albums') {
+    const n = allAlbums.value.length
+    if (n > 0) albumsIndex.value = (albumsIndex.value + dir + n) % n
+    scrollSelectedIntoView()
+  }
 }
 
 function onPrev() {
-  if (showList.value) {
-    listIndex.value = (listIndex.value - 1 + songs.value.length) % songs.value.length
-  } else {
-    playerStore.previousTrack()
-  }
+  if (screen.value === 'now') playerStore.previousTrack()
+  else moveSelection(-1)
 }
 
 function onNext() {
-  if (showList.value) {
-    listIndex.value = (listIndex.value + 1) % songs.value.length
-  } else {
-    playerStore.nextTrack()
-  }
+  if (screen.value === 'now') playerStore.nextTrack()
+  else moveSelection(1)
 }
 
 function onPlayPause() {
-  if (showList.value) {
-    showList.value = false
+  if (screen.value === 'tracks') {
+    screen.value = 'now'
     return
   }
   playerStore.togglePlayPause()
@@ -207,6 +366,12 @@ function onWheelPointerMove(event: PointerEvent) {
   const angle = angleFromCenter(event.clientX, event.clientY, cx, cy)
   dragTotal += deltaAngle(dragAngle, angle)
   dragAngle = angle
+  if (screen.value !== 'now') {
+    // In menus/lists the ring scrolls the selection, one step per ~28°.
+    while (dragTotal >= 28) { moveSelection(1); dragTotal -= 28 }
+    while (dragTotal <= -28) { moveSelection(-1); dragTotal += 28 }
+    return
+  }
   if (Math.abs(dragTotal) > 4) {
     adjustingVolume.value = true
     playerStore.setVolume(volumeFromDrag(dragStartVolume, dragTotal))
@@ -229,6 +394,7 @@ function onWheelPointerUp() {
   justify-content: center;
   padding: 84px 12px 64px;
   box-sizing: border-box;
+  background: #050505;
 }
 .ipod {
   width: min(330px, 94vw);
@@ -279,6 +445,65 @@ function onWheelPointerUp() {
   border-radius: 2px;
   background: linear-gradient(90deg, #6fbf5a 75%, transparent 75%);
   display: inline-block;
+}
+.ipod-menu {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+.ipod-menu-list {
+  flex: 1.15;
+  padding: 4px 0;
+  min-width: 0;
+}
+.ipod-menu-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px 8px 6px 10px;
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ipod-menu-row.selected {
+  background: linear-gradient(180deg, #4a90d9, #2f6db3);
+  color: #fff;
+}
+.ipod-menu-arrow {
+  opacity: 0.55;
+  font-weight: 400;
+}
+.ipod-menu-art {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.ipod-about {
+  flex: 1;
+  padding: 16px 14px;
+  overflow-y: auto;
+}
+.ipod-about-title {
+  font-size: 1.05rem;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+.ipod-about-line {
+  font-size: 0.82rem;
+  color: #55585f;
+  line-height: 1.5;
+  margin-top: 4px;
+  word-break: break-word;
+}
+.ipod-list-sub {
+  margin-left: auto;
+  color: inherit;
+  opacity: 0.55;
+  font-size: 0.74rem;
+  flex: none;
 }
 .ipod-now {
   flex: 1;

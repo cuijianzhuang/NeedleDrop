@@ -23,7 +23,6 @@
       >
         <img :src="item.album.coverSrc" :alt="`${item.album.title} cover`" draggable="false" />
         <img
-          v-if="item.offset === 0"
           :src="item.album.coverSrc"
           alt=""
           aria-hidden="true"
@@ -60,7 +59,7 @@ const focused = computed(() => props.albums[focusIndex.value] ?? null)
 
 const visibleItems = computed(() => {
   const items: { album: Album; offset: number }[] = []
-  for (let offset = -4; offset <= 4; offset++) {
+  for (let offset = -5; offset <= 5; offset++) {
     const album = props.albums[focusIndex.value + offset]
     if (album) items.push({ album, offset })
   }
@@ -70,10 +69,16 @@ const visibleItems = computed(() => {
 function itemStyle(offset: number) {
   const abs = Math.abs(offset)
   const sign = Math.sign(offset)
+  if (offset === 0) {
+    return { transform: 'translateZ(50px)', zIndex: 10, opacity: 1 }
+  }
+  // iTunes-style: one constant steep angle per side and uniform spacing,
+  // so covers recede evenly instead of fanning out and bunching up.
   return {
-    transform: `translateX(${offset * 62}%) translateZ(${-abs * 120}px) rotateY(${-sign * Math.min(abs * 18 + 24, 62)}deg)`,
+    transform: `translateX(${offset * 57}%) translateZ(${-abs * 75}px) rotateY(${-sign * 58}deg)`,
     zIndex: 10 - abs,
-    opacity: abs > 3 ? 0.35 : 1 - abs * 0.12,
+    opacity: abs > 4 ? 0 : 1,
+    pointerEvents: abs > 4 ? ('none' as const) : ('auto' as const),
   }
 }
 
@@ -149,8 +154,12 @@ function onItemClick(item: { album: Album; offset: number }) {
   inset: -40px;
   background-size: cover;
   background-position: center right;
-  filter: blur(48px) brightness(0.45);
+  filter: blur(48px) brightness(0.3) saturate(0.55);
   transition: background-image 0.4s ease;
+  /* The blurred silhouette lives on the right side only, like the
+     reference site; the left two-thirds stay pure black. */
+  -webkit-mask-image: linear-gradient(to right, transparent 22%, rgba(0, 0, 0, 0.95) 68%);
+  mask-image: linear-gradient(to right, transparent 22%, rgba(0, 0, 0, 0.95) 68%);
 }
 .coverflow-stage {
   position: absolute;
@@ -158,13 +167,16 @@ function onItemClick(item: { album: Album; offset: number }) {
   display: flex;
   align-items: center;
   justify-content: center;
-  perspective: 1100px;
+  /* Shift the row up: reflections and the caption live below it. */
+  padding-bottom: 11vh;
+  box-sizing: border-box;
+  perspective: 1300px;
   transform-style: preserve-3d;
 }
 .coverflow-item {
   position: absolute;
-  width: min(300px, 56vw);
-  height: min(300px, 56vw);
+  width: min(330px, 56vw);
+  height: min(330px, 56vw);
   transition: transform 0.45s cubic-bezier(0.22, 0.9, 0.3, 1), opacity 0.45s ease;
   cursor: pointer;
 }
@@ -175,19 +187,22 @@ function onItemClick(item: { album: Album; offset: number }) {
   display: block;
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.65);
 }
-.coverflow-reflection {
+.coverflow-item .coverflow-reflection {
+  height: 52%;
+  object-fit: cover;
+  object-position: top;
   transform: scaleY(-1);
   margin-top: 6px;
-  opacity: 0.35;
-  -webkit-mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.7), transparent 55%);
-  mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.7), transparent 55%);
-  box-shadow: none !important;
+  opacity: 0.42;
+  -webkit-mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.85), transparent 85%);
+  mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.85), transparent 85%);
+  box-shadow: none;
 }
 .coverflow-caption {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: 9%;
+  bottom: 5.5%;
   text-align: center;
   color: #fff;
   pointer-events: none;

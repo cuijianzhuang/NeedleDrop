@@ -1,7 +1,7 @@
 <template>
   <div class="browse">
-    <!-- Toolbar: search + view toggle -->
-    <div class="browse-toolbar">
+    <!-- Toolbar: grid view only (the reference home is a clean Cover Flow) -->
+    <div v-if="view === 'grid'" class="browse-toolbar">
       <input
         v-model="query"
         type="search"
@@ -10,7 +10,7 @@
         aria-label="Search albums, artists or tracks"
       />
       <div class="view-toggle" role="group" aria-label="View mode">
-        <button :class="{ active: view === 'flow' }" @click="setView('flow')">封面流</button>
+        <button @click="setView('flow')">封面流</button>
         <button :class="{ active: view === 'grid' }" @click="setView('grid')">网格</button>
       </div>
     </div>
@@ -131,15 +131,18 @@ onMounted(async () => {
 
 <style scoped>
 .browse {
-  position: relative;
-  height: 100%;
+  /* Full-bleed: the browse stage covers the whole viewport in black
+     (title and footer float above it), matching the reference site.
+     Other routes keep the framed layout. */
+  position: fixed;
+  inset: 0;
   display: flex;
   flex-direction: column;
   background: #000;
 }
 .browse-toolbar {
   position: absolute;
-  top: 64px;
+  top: 96px;
   left: 0;
   right: 0;
   z-index: 20;
@@ -236,7 +239,7 @@ onMounted(async () => {
 .grid-scroll {
   flex: 1;
   overflow-y: auto;
-  padding: 128px 30px 72px;
+  padding: 156px 30px 72px;
 }
 .artist-group {
   margin-bottom: 28px;

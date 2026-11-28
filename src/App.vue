@@ -34,6 +34,8 @@
         <span v-else>crafted by {{ siteStore.config.authorName }}</span>
       </p>
       <p v-if="siteStore.config.authorName" class="text-sm footer-item">|</p>
+      <p class="text-sm footer-item">🌸 & ☕</p>
+      <p class="text-sm footer-item">|</p>
       <p class="text-sm footer-item"><router-link to="/about" class="github-link">about</router-link></p>
     </div>
   </div>
@@ -157,14 +159,15 @@ body {
 /* Title styles */
 .title-container h1 {
   color: #FFFFFF;
-  width: 150px;
-  height: 40px;
-  font-size: 32px;
-  font-family: 'Pacifico', cursive;
+  font-size: 30px;
+  font-family: 'Noto Serif SC', serif;
+  font-weight: 600;
+  letter-spacing: 0.08em;
   line-height: 40px;
   margin: 30px 0;
   padding: 0;
   text-align: left;
+  white-space: nowrap;
 }
 
 /* Content area styles */
