@@ -24,8 +24,22 @@ interface MusicLibraryData {
   albums: Album[];
 }
 
-// Function to fetch and process the music library data
-export const loadMusicLibrary = async (): Promise<Album[]> => {
+// Function to fetch and process the music library data.
+// When an API base is configured, the published snapshot served by the
+// needledrop-api Worker (ADMIN.md A1) wins; any failure falls back to the
+// bundled /records/records-library.json so the site works fully static.
+export const loadMusicLibrary = async (apiBaseUrl = ''): Promise<Album[]> => {
+  if (apiBaseUrl) {
+    try {
+      const response = await fetch(`${apiBaseUrl}/api/library`)
+      if (response.ok) {
+        const data = (await response.json()) as MusicLibraryData
+        if (Array.isArray(data.albums) && data.albums.length > 0) return data.albums
+      }
+    } catch {
+      // API unavailable — fall through to the bundled library.
+    }
+  }
   try {
     // Use dynamic import to fetch the JSON file relative to the public directory
     // Vite automatically handles files in the public directory or root during deployment.
