@@ -12,19 +12,37 @@ jobs:
       contents: read
       deployments: write
     steps:
+      - name: Check deploy secrets
+        id: secrets_check
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -n "$CF_TOKEN" ] && [ -n "$CF_ACCOUNT" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID secrets are not set on this repository — skipping the Pages deploy. Add both secrets (Settings → Secrets and variables → Actions) to enable automatic deployment."
+          fi
+
       - uses: actions/checkout@v4
+        if: steps.secrets_check.outputs.configured == 'true'
 
       - uses: actions/setup-node@v4
+        if: steps.secrets_check.outputs.configured == 'true'
         with:
           node-version: 22
           cache: npm
 
       - run: npm ci
+        if: steps.secrets_check.outputs.configured == 'true'
 
       - name: Type-check and build
+        if: steps.secrets_check.outputs.configured == 'true'
         run: npm run build:full
 
       - name: Deploy to Cloudflare Pages
+        if: steps.secrets_check.outputs.configured == 'true'
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
