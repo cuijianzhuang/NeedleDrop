@@ -29,6 +29,41 @@ I had never used Vue before, but it always seemed cool, and the name "Vue" coinc
 
 Anyway, enjoy the music!
 
+## Deploy to Cloudflare Pages (one-click)
+
+Vinyl-Vue is a static Vite site and deploys to Cloudflare Pages with zero
+server configuration. Pick any one of the three paths:
+
+**A. Cloudflare dashboard (no secrets, recommended)**
+
+1. Cloudflare Dashboard → Workers & Pages → Create → Pages → Connect to Git,
+   select this repository.
+2. Build settings: build command `npm run build`, output directory `dist`.
+3. Save and Deploy. Every later push to `main` redeploys automatically.
+   Set the `VITE_*` variables from `.env.example` under
+   Settings → Environment variables if you use R2 / stats.
+
+**B. One command from your machine**
+
+```bash
+npm install
+npm run deploy   # builds, then `wrangler pages deploy` (asks you to log in once)
+```
+
+**C. GitHub Actions (push to `main` = deploy)**
+
+`.github/workflows/deploy.yml` is ready. Add two repository secrets
+(Settings → Secrets and variables → Actions), the same pair used by your
+other Cloudflare projects:
+
+- `CLOUDFLARE_API_TOKEN` (needs the Cloudflare Pages: Edit permission)
+- `CLOUDFLARE_ACCOUNT_ID`
+
+Notes: `wrangler.toml` names the Pages project `vinyl-vue` (created on first
+deploy). `public/_redirects` provides the SPA fallback so deep links like
+`/album/3` work, and `public/_headers` sets security/cache headers. Custom
+domains are attached in the Pages project under Custom domains.
+
 ## How to Use
 
 Follow these steps to get the project running on your local machine.
