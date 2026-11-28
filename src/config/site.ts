@@ -1,0 +1,137 @@
+// Runtime site configuration.
+//
+// The site is configured by /site.json (served from public/), so a deployer
+// can rename the site, point it at their own media bucket, or wire up their
+// own stats without rebuilding. VITE_* env vars remain as build-time
+// fallbacks for older deployments; site.json fields win when non-empty.
+
+export interface SiteConfig {
+  title: string
+  subtitle: string
+  description: string
+  authorName: string
+  authorUrl: string
+  baseUrl: string
+  mediaBaseUrl: string
+  statsApiUrl: string
+  umamiSrc: string
+  umamiWebsiteId: string
+  about: string
+  playerSkin: 'vinyl' | 'ipod'
+  wheelColor: string
+}
+
+export const SITE_DEFAULTS: SiteConfig = {
+  title: 'Vinyl Vue',
+  subtitle: '',
+  description: 'No music, no life.',
+  authorName: '',
+  authorUrl: '',
+  baseUrl: '',
+  mediaBaseUrl: '',
+  statsApiUrl: '',
+  umamiSrc: '',
+  umamiWebsiteId: '',
+  about: '',
+  playerSkin: 'vinyl',
+  wheelColor: '',
+}
+
+type EnvLike = Record<string, string | undefined>
+
+function envFallbacks(env: EnvLike): Partial<SiteConfig> {
+  const out: Partial<SiteConfig> = {}
+  if (env.VITE_BASE_URL) out.baseUrl = env.VITE_BASE_URL
+  if (env.VITE_R2_PUBLIC_URL) out.mediaBaseUrl = env.VITE_R2_PUBLIC_URL
+  if (env.VITE_STATS_API_URL) out.statsApiUrl = env.VITE_STATS_API_URL
+  return out
+}
+
+/** Merge a partial config (from site.json) over defaults + env fallbacks.
+ *  Empty strings in the partial do not override a non-empty fallback. */
+export function mergeSiteConfig(
+  partial: Partial<SiteConfig> | null | undefined,
+  env: EnvLike = {},
+): SiteConfig {
+  const merged: SiteConfig = { ...SITE_DEFAULTS, ...envFallbacks(env) }
+  if (partial) {
+    for (const key of Object.keys(SITE_DEFAULTS) as (keyof SiteConfig)[]) {
+      if (key === 'playerSkin') continue // validated below
+      const value = partial[key]
+      if (typeof value === 'string' && value !== '') {
+        ;(merged as unknown as Record<string, string>)[key] = value
+      }
+    }
+    if (partial.playerSkin === 'ipod' || partial.playerSkin === 'vinyl') {
+      merged.playerSkin = partial.playerSkin
+    }
+  }
+  merged.baseUrl = merged.baseUrl.replace(/\/+$/, '')
+  merged.mediaBaseUrl = merged.mediaBaseUrl.replace(/\/+$/, '')
+  return merged
+}
+
+/** Resolve a library media path against the configured media base URL.
+ *  - Full URLs (http/https/data:) pass through unchanged.
+ *  - The ${R2_PUBLIC_URL} placeholder is ALWAYS replaced (with the base, or
+ *    with '' so the path becomes site-relative) — previously it was only
+ *    replaced when an env var was set, which broke every cover and track
+ *    for deployments without one. */
+const R2_PLACEHOLDER = /\$\{R2_PUBLIC_URL\}/g
+
+export function resolveMediaUrl(src: string, mediaBaseUrl: string): string {
+  if (!src) return src
+  if (/^(https?:)?\/\//i.test(src) || src.startsWith('data:')) {
+    return src.includes('${R2_PUBLIC_URL}')
+      ? src.replace(R2_PLACEHOLDER, mediaBaseUrl.replace(/\/+$/, ''))
+      : src
+  }
+  return src.replace(R2_PLACEHOLDER, mediaBaseUrl.replace(/\/+$/, ''))
+}
+
+let current: SiteConfig = mergeSiteConfig(null, readEnv())
+
+function readEnv(): EnvLike {
+  try {
+    return (import.meta as unknown as { env?: EnvLike }).env ?? {}
+  } catch {
+    return {}
+  }
+}
+
+export function getSiteConfig(): SiteConfig {
+  return current
+}
+
+export function setSiteConfig(config: SiteConfig): void {
+  current = config
+}
+
+/** Fetch /site.json and install the merged result as the current config.
+ *  Any failure (missing file, bad JSON) keeps the defaults + env fallbacks. */
+export async function loadSiteConfig(
+  fetcher: typeof fetch = fetch,
+): Promise<SiteConfig> {
+  try {
+    const response = await fetcher('/site.json')
+    if (response.ok) {
+      const data = (await response.json()) as Partial<SiteConfig>
+      current = mergeSiteConfig(data, readEnv())
+    }
+  } catch {
+    // Keep defaults; a missing site.json must never break startup.
+  }
+  return current
+}
+
+/** Inject the Umami script tag when (and only when) it is configured. */
+export function applyUmami(config: SiteConfig): void {
+  if (!config.umamiSrc || !config.umamiWebsiteId) return
+  if (document.querySelector('script[data-vinyl-umami]')) return
+  const script = document.createElement('script')
+  script.defer = true
+  script.src = config.umamiSrc
+  script.dataset.websiteId = config.umamiWebsiteId
+  script.dataset.vinylUmami = ''
+  document.head.appendChild(script)
+}

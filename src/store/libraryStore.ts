@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { loadMusicLibrary, type Album } from '../services/musicService' // Import the loading function and Album type
+import { getSiteConfig, resolveMediaUrl } from '../config/site'
 
 // Define the store using the setup store pattern (more Composition API like)
 export const useLibraryStore = defineStore('library', () => {
@@ -39,24 +40,23 @@ export const useLibraryStore = defineStore('library', () => {
     try {
       // Call the loading function from the music service
       const data = await loadMusicLibrary()
-      
-      // Get the base URL for R2 from environment variables, with a fallback
-      const r2PublicUrl = import.meta.env.VITE_R2_PUBLIC_URL || '';
 
-      // If the R2 public URL is defined, dynamically replace placeholders
-      if (r2PublicUrl) {
-        data.forEach(album => {
-          if (album.coverSrc && album.coverSrc.includes('${R2_PUBLIC_URL}')) {
-            album.coverSrc = album.coverSrc.replace('${R2_PUBLIC_URL}', r2PublicUrl);
+      // Resolve every media path against the runtime-configured media base
+      // URL. The ${R2_PUBLIC_URL} placeholder is replaced unconditionally:
+      // with no base configured it becomes '' and paths stay site-relative,
+      // so a library hosted next to the site works without any R2 setup.
+      const mediaBaseUrl = getSiteConfig().mediaBaseUrl
+      data.forEach(album => {
+        if (album.coverSrc) {
+          album.coverSrc = resolveMediaUrl(album.coverSrc, mediaBaseUrl)
+        }
+        album.songs.forEach(song => {
+          if (song.src) {
+            song.src = resolveMediaUrl(song.src, mediaBaseUrl)
           }
-          album.songs.forEach(song => {
-            if (song.src && song.src.includes('${R2_PUBLIC_URL}')) {
-              song.src = song.src.replace('${R2_PUBLIC_URL}', r2PublicUrl);
-            }
-          });
-        });
-      }
-      
+        })
+      })
+
       albums.value = data // Update the state with the processed data
       isLoaded.value = true // Set loaded flag to true after successful fetch
       console.log("[LibraryStore] Library data loaded successfully, albums length:", albums.value.length)
