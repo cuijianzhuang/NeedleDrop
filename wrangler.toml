@@ -1,8 +1,8 @@
-# Cloudflare Pages configuration for Vinyl-Vue.
+# Cloudflare Pages configuration for NeedleDrop.
 # This is a static Vite site: Pages builds it and serves dist/.
 # The visitor-stats Worker (server/) is deployed separately and is
 # intentionally NOT configured here (the old build.command in this file
 # referenced a package.json script that never existed).
-name = "vinyl-vue"
+name = "needledrop"
 compatibility_date = "2025-06-01"
 pages_build_output_dir = "dist"

@@ -22,7 +22,7 @@ export interface SiteConfig {
 }
 
 export const SITE_DEFAULTS: SiteConfig = {
-  title: 'Vinyl Vue',
+  title: 'NeedleDrop',
   subtitle: '',
   description: 'No music, no life.',
   authorName: '',

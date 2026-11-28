@@ -123,7 +123,7 @@ export default {
     // --- API Info Endpoint ---
     // A simple health-check or info endpoint.
     if (url.pathname === '/api') {
-      return new Response(JSON.stringify({ message: 'Hello from the Vinyl Vue Worker!' }), {
+      return new Response(JSON.stringify({ message: 'Hello from the NeedleDrop stats Worker!' }), {
         headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
       });
     }

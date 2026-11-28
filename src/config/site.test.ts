@@ -4,7 +4,7 @@ import { mergeSiteConfig, resolveMediaUrl, SITE_DEFAULTS } from './site'
 describe('mergeSiteConfig', () => {
   it('falls back to neutral defaults when nothing is configured', () => {
     const config = mergeSiteConfig(null, {})
-    expect(config.title).toBe('Vinyl Vue')
+    expect(config.title).toBe('NeedleDrop')
     expect(config.mediaBaseUrl).toBe('')
     expect(config.statsApiUrl).toBe('')
     expect(config.playerSkin).toBe('vinyl')

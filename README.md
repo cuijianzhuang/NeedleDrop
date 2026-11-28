@@ -1,23 +1,38 @@
-# Vinyl Vue - An Online Retro Vinyl Record Player
+# NeedleDrop — An Online Retro Vinyl Record Player
 
-> Crafted by [ventuss](https://ventuss.xyz)
+A web-based music player that simulates the experience of listening to
+vinyl records — and a *generic* one: the site name, media storage,
+analytics and library are all configuration, so anyone can point it at
+their own collection. No artist, author or domain is hardcoded.
 
-A web-based music player designed to simulate the experience of listening to vinyl records.
+> Forked from [Vinyl-Vue](https://github.com/ventuss/vinyl-vue) by
+> [ventuss](https://ventuss.xyz); the generic-edition design lives in
+> [DESIGN.md](./DESIGN.md).
 
-- **Live Preview:** [Vinyl Vue | Retro Vinyl Player](https://vinyl-vue.ventuss.xyz/)  
-- **Alternative Preview (Li Zhi Tribute):** [我爱南京 - 李志黑胶唱机](https://ilovenanjing.ventuss.xyz/playing)
+## Configure your site
 
-![Screenshot](https://r2.ventuss.xyz/blog/images/2025-06-18-2-original.png)
+Everything deployment-specific lives in **`public/site.json`** and is read
+at runtime — change it and refresh, no rebuild needed:
 
-## Inspiration
+```json
+{
+  "title": "NeedleDrop",
+  "mediaBaseUrl": "/records",
+  "baseUrl": "",
+  "statsApiUrl": "",
+  "umamiSrc": "",
+  "umamiWebsiteId": ""
+}
+```
 
-As an avid music lover, I enjoy curating my own library. One of my favorite rock singers, Li Zhi, was unfortunately banned in China, so I spent time collecting all his works. My friends are also fans, but sharing my collection with them was difficult (cloud storage was too slow). This led me to a decision: I would build a music player so they could listen to his music anytime, anywhere.
-
-I felt that Li Zhi's music deserved a beautiful vinyl player interface, an idea inspired by the [MD Vinyl app](https://apps.apple.com/us/app/md-vinyl-for-music-app/id1606306441).
-
-My initial search for an open-source solution led me to [codrops/RecordPlayer](https://github.com/codrops/RecordPlayer). It was beautiful but hadn't been updated in years, and my attempts to modernize it were unsuccessful. So, I decided to build one from the ground up.
-
-I had never used Vue before, but it always seemed cool, and the name "Vue" coincidentally paired well with "Vinyl"—plus, "Vinyl Vue" has a nice ring to it, almost like "Déjà Vu." With a stunning design reference from Joseph on the [Figma Community](https://www.figma.com/community/file/1205465845271811637), Vinyl Vue was born.
+- `mediaBaseUrl` — where your audio/covers live (an R2 public URL, a CDN,
+  or a site-relative path like `/records` for the bundled demo library).
+  The `${R2_PUBLIC_URL}` placeholder in the library JSON is replaced with
+  it at runtime.
+- `statsApiUrl` / `umami*` — optional; the footer stats and analytics are
+  only rendered when configured.
+- The `VITE_*` variables in `.env.example` still work as build-time
+  fallbacks when the corresponding `site.json` field is left empty.
 
 ## Features
 
@@ -31,7 +46,7 @@ Anyway, enjoy the music!
 
 ## Deploy to Cloudflare Pages (one-click)
 
-Vinyl-Vue is a static Vite site and deploys to Cloudflare Pages with zero
+NeedleDrop is a static Vite site and deploys to Cloudflare Pages with zero
 server configuration. Pick any one of the three paths:
 
 **A. Cloudflare dashboard (no secrets, recommended)**
@@ -59,7 +74,7 @@ other Cloudflare projects:
 - `CLOUDFLARE_API_TOKEN` (needs the Cloudflare Pages: Edit permission)
 - `CLOUDFLARE_ACCOUNT_ID`
 
-Notes: `wrangler.toml` names the Pages project `vinyl-vue` (created on first
+Notes: `wrangler.toml` names the Pages project `needledrop` (created on first
 deploy). `public/_redirects` provides the SPA fallback so deep links like
 `/album/3` work, and `public/_headers` sets security/cache headers. Custom
 domains are attached in the Pages project under Custom domains.
@@ -74,8 +89,8 @@ Follow these steps to get the project running on your local machine.
 
 **2. Clone the Repository**
 ```bash
-git clone https://github.com/your-username/vinyl-vue.git
-cd vinyl-vue
+git clone https://github.com/cuijianzhuang/NeedleDrop.git
+cd NeedleDrop
 ```
 
 **3. Install Dependencies**
@@ -94,7 +109,7 @@ You will need to update the `.env` file with your own keys for Cloudflare R2 (or
 
 *   **a) Upload Your Files**: Upload your audio files (`.m4a`, `.mp3`, etc.) and cover images to your object storage bucket. The `scripts/upload-to-r2.js` script is provided as a utility to help you. Configure your R2 credentials in `.env` and run `node scripts/upload-to-r2.js` to use it.
 
-*   **b) Update the Library JSON**: Edit `public/records/records-library.json` to reflect your album and track structure. The `coverSrc` and `src` paths should use the `${R2_PUBLIC_URL}` placeholder, which will be dynamically replaced by the `VITE_R2_PUBLIC_URL` from your `.env` file.
+*   **b) Update the Library JSON**: Edit `public/records/records-library.json` to reflect your album and track structure. The `coverSrc` and `src` paths should use the `${R2_PUBLIC_URL}` placeholder, which is replaced at runtime by `mediaBaseUrl` from `public/site.json` (see "Configure your site" above).
 
 *   **c) Configure CORS**: To allow your web application to fetch resources from your bucket, you must configure Cross-Origin Resource Sharing (CORS).
     1.  In the `scripts/` directory, copy `cors-config.example.json` to `cors-config.json`.
