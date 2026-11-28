@@ -231,7 +231,7 @@ onMounted(() => {
     <div v-if="phase === 'loading'" class="admin-card">加载中…</div>
 
     <div v-else-if="phase === 'unconfigured'" class="admin-card">
-      <p>本站没有配置后台接口（site.json 的 apiBaseUrl 为空），后台不可用。</p>
+      <p>后台接口不可达：本站部署可能未包含 functions/（Pages Functions），或接口暂时异常。</p>
     </div>
 
     <form v-else-if="phase === 'setup'" class="admin-card" @submit.prevent="doSetup">

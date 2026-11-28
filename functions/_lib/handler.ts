@@ -1,15 +1,16 @@
-// needledrop-api — admin backend Worker (ADMIN.md).
+// needledrop-api — admin backend, deployed WITH the frontend as
+// Cloudflare Pages Functions (one Pages project, one deployment).
 //
 // Public reads serve the published snapshots from R2; the frontend falls
 // back to its bundled files whenever the API or a snapshot is missing,
-// so the public site never depends on this Worker.
+// so the public site never depends on the backend being up.
 //
 // Admin (A2): single-admin password + TOTP auth (ADMIN.md §4 option A).
 // The password hash and TOTP secret live in D1 (site_config rows under
 // the `admin:` prefix, never exposed through the config snapshot); the
-// first-run setup is gated by the ADMIN_SETUP_TOKEN Worker secret.
-// Sessions are HMAC-signed tokens in an HttpOnly cookie, signed with the
-// SESSION_SECRET Worker secret.
+// first-run setup is gated by the ADMIN_SETUP_TOKEN secret. Sessions
+// are HMAC-signed tokens in an HttpOnly cookie, signed with the
+// SESSION_SECRET secret. Both secrets are Pages project env vars.
 
 export interface Env {
   DB: D1Database
@@ -183,7 +184,8 @@ async function hasValidSession(request: Request, env: Env): Promise<boolean> {
 }
 
 function sessionCookieHeader(token: string, maxAge: number): string {
-  return `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=${maxAge}`
+  // Same-origin (Pages Functions), so a first-party Lax cookie works.
+  return `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`
 }
 
 // ------------------------------------------------------ config access
@@ -499,23 +501,25 @@ async function handleAdmin(request: Request, env: Env, path: string): Promise<Re
 
 // ------------------------------------------------------------- router
 
-export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
-    const url = new URL(request.url)
-    const path = url.pathname
+/** Single entry point shared by the Pages Functions wrappers
+ *  (functions/api/[[route]].ts and functions/media/[[path]].ts). The
+ *  frontend and this API are one Pages deployment: /api and /media are
+ *  same-origin with the site, so sessions are first-party cookies. */
+export async function handleRequest(request: Request, env: Env): Promise<Response> {
+  const url = new URL(request.url)
+  const path = url.pathname
 
-    if (request.method === 'OPTIONS') {
-      return new Response(null, { headers: corsHeaders(request) })
-    }
+  if (request.method === 'OPTIONS') {
+    return new Response(null, { headers: corsHeaders(request) })
+  }
 
-    if (path === '/api/health') return json(request, { ok: true, service: 'needledrop-api' })
-    if (path === '/api/library' && request.method === 'GET') return serveSnapshot(request, env, LIBRARY_SNAPSHOT_KEY)
-    if (path === '/api/config' && request.method === 'GET') return serveSnapshot(request, env, CONFIG_SNAPSHOT_KEY)
-    if (path.startsWith('/media/') && request.method === 'GET') {
-      return serveMedia(request, env, decodeURIComponent(path.slice('/media/'.length)))
-    }
-    if (path.startsWith('/api/admin/')) return handleAdmin(request, env, path)
+  if (path === '/api/health') return json(request, { ok: true, service: 'needledrop-api' })
+  if (path === '/api/library' && request.method === 'GET') return serveSnapshot(request, env, LIBRARY_SNAPSHOT_KEY)
+  if (path === '/api/config' && request.method === 'GET') return serveSnapshot(request, env, CONFIG_SNAPSHOT_KEY)
+  if (path.startsWith('/media/') && request.method === 'GET') {
+    return serveMedia(request, env, decodeURIComponent(path.slice('/media/'.length)))
+  }
+  if (path.startsWith('/api/admin/')) return handleAdmin(request, env, path)
 
-    return json(request, { error: 'not found' }, 404)
-  },
+  return json(request, { error: 'not found' }, 404)
 }
