@@ -159,7 +159,12 @@ const totalTracks = computed(() => allAlbums.value.reduce((n, a) => n + a.songs.
 
 const wheelStyle = computed(() => {
   const color = siteStore.config.wheelColor
-  return color ? { background: color } : {}
+  if (!color) return {}
+  // Reference wheel is a red gradient (#e52d27 -> #b91d1d); derive the
+  // same light-to-dark gradient from whatever base colour is configured.
+  return {
+    background: `linear-gradient(180deg, color-mix(in srgb, ${color} 88%, white), color-mix(in srgb, ${color} 68%, black))`,
+  }
 })
 
 const progressPct = computed(() => {
@@ -389,6 +394,7 @@ function onWheelPointerUp() {
   justify-content: center;
   padding: 84px 12px 64px;
   box-sizing: border-box;
+  background: #050505;
 }
 .ipod {
   width: min(330px, 94vw);

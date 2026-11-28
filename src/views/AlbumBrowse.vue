@@ -1,7 +1,7 @@
 <template>
   <div class="browse">
-    <!-- Toolbar: search + view toggle -->
-    <div class="browse-toolbar">
+    <!-- Toolbar: grid view only (the reference home is a clean Cover Flow) -->
+    <div v-if="view === 'grid'" class="browse-toolbar">
       <input
         v-model="query"
         type="search"
