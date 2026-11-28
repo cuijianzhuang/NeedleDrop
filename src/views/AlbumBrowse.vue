@@ -10,7 +10,7 @@
         aria-label="Search albums, artists or tracks"
       />
       <div class="view-toggle" role="group" aria-label="View mode">
-        <button :class="{ active: view === 'flow' }" @click="setView('flow')">封面流</button>
+        <button @click="setView('flow')">封面流</button>
         <button :class="{ active: view === 'grid' }" @click="setView('grid')">网格</button>
       </div>
     </div>
