@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mergeSiteConfig, resolveMediaUrl, SITE_DEFAULTS } from './site'
+import { loadSiteConfig, mergeSiteConfig, resolveMediaUrl, SITE_DEFAULTS } from './site'
 
 describe('mergeSiteConfig', () => {
   it('falls back to neutral defaults when nothing is configured', () => {
@@ -32,6 +32,36 @@ describe('mergeSiteConfig', () => {
     expect(
       mergeSiteConfig({ playerSkin: 'bogus' as never }, {}).playerSkin,
     ).toBe(SITE_DEFAULTS.playerSkin)
+  })
+})
+
+describe('loadSiteConfig published overlay (ADMIN.md A1)', () => {
+  const fakeFetch = (published: unknown, publishedOk = true) => {
+    return (async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/site.json') {
+        return {
+          ok: true,
+          json: async () => ({ title: 'Bundled', apiBaseUrl: 'https://api.example.com/' }),
+        } as Response
+      }
+      if (url === 'https://api.example.com/api/config') {
+        return { ok: publishedOk, json: async () => published } as Response
+      }
+      throw new Error(`unexpected fetch ${url}`)
+    }) as typeof fetch
+  }
+
+  it('published config wins over the bundled site.json', async () => {
+    const config = await loadSiteConfig(fakeFetch({ title: 'Published' }))
+    expect(config.title).toBe('Published')
+    // The API base itself always comes from the bundled config.
+    expect(config.apiBaseUrl).toBe('https://api.example.com')
+  })
+
+  it('falls back to the bundled config when the API fails', async () => {
+    const config = await loadSiteConfig(fakeFetch(null, false))
+    expect(config.title).toBe('Bundled')
   })
 })
 

@@ -38,8 +38,10 @@ export const useLibraryStore = defineStore('library', () => {
     error.value = null // Reset any previous error
     isLoaded.value = false // Reset loaded flag before fetching
     try {
-      // Call the loading function from the music service
-      const data = await loadMusicLibrary()
+      // Call the loading function from the music service. The published
+      // API snapshot (when an API base is configured) wins over the
+      // bundled library file; the service falls back on any failure.
+      const data = await loadMusicLibrary(getSiteConfig().apiBaseUrl)
 
       // Resolve every media path against the runtime-configured media base
       // URL. The ${R2_PUBLIC_URL} placeholder is replaced unconditionally:
