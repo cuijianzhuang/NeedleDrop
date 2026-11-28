@@ -26,6 +26,17 @@ npx wrangler deploy --config api/wrangler.toml
 Pushes to `main` that touch `api/**` deploy automatically via
 `.github/workflows/deploy-api.yml`.
 
+## Secrets (required by the admin endpoints)
+
+```bash
+npx wrangler secret put SESSION_SECRET --config api/wrangler.toml     # random, signs session cookies
+npx wrangler secret put ADMIN_SETUP_TOKEN --config api/wrangler.toml  # one-time first-run setup gate
+```
+
+First run: `POST /api/admin/setup { setupToken, password }` stores the
+password hash + a fresh TOTP secret in D1 and returns the TOTP secret
+once for the authenticator app. Afterwards the setup endpoint refuses.
+
 ## Endpoints
 
 | Route | Auth | Purpose |
@@ -33,4 +44,16 @@ Pushes to `main` that touch `api/**` deploy automatically via
 | `GET /api/health` | – | liveness |
 | `GET /api/library` | – | published library snapshot (R2) |
 | `GET /api/config` | – | published config snapshot (R2) |
-| `/api/admin/*` | session | A2: login, draft CRUD, publish/rollback |
+| `GET /media/<key>` | – | uploaded media stored in R2 |
+| `POST /api/admin/setup` | setup token | first-run: set password, get TOTP secret |
+| `POST /api/admin/login` | password+TOTP | session cookie (7 days, HttpOnly) |
+| `GET /api/admin/status` | – | `{ setupDone, authed }` |
+| `GET /api/admin/draft` | session | draft albums+tracks+config from D1 |
+| `PUT /api/admin/albums/:id` | session | upsert album incl. track list |
+| `DELETE /api/admin/albums/:id` | session | delete album + tracks |
+| `PUT /api/admin/config` | session | save site config draft |
+| `POST /api/admin/upload` | session | multipart file → R2, returns media URL |
+| `POST /api/admin/publish` | session | render snapshots, record version (keep 10) |
+| `GET /api/admin/versions` | session | publish history |
+| `POST /api/admin/rollback` | session | restore a version's snapshots |
+| `GET /api/admin/audit` | session | last 100 audit entries |
