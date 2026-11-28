@@ -1,28 +1,62 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import AlbumBrowse from '../views/AlbumBrowse.vue'
 import AlbumPlayer from '../views/AlbumPlayer.vue'
+import About from '../views/About.vue'
 import { useLibraryStore } from '../store/libraryStore'
 import { updateCanonicalLink } from '../utils/seo'
 
+async function ensureLibrary() {
+  const libraryStore = useLibraryStore()
+  if (!libraryStore.isLoaded) {
+    await libraryStore.fetchLibrary()
+  }
+}
+
 const routes: Readonly<RouteRecordRaw[]> = [
   {
+    // Home is the Cover Flow browser (DESIGN.md §5.1).
     path: '/',
-    name: 'AlbumPlayer',
-    component: AlbumPlayer,
-    props: () => ({ albumId: 'first' }),
+    name: 'AlbumBrowse',
+    component: AlbumBrowse,
     beforeEnter: async (_to, _from, next) => {
-      // Ensure the music library is loaded, but do not modify route parameters
-      const libraryStore = useLibraryStore()
-      if (!libraryStore.isLoaded) {
-        await libraryStore.fetchLibrary()
-      }
+      await ensureLibrary()
       next()
     }
   },
   {
+    // Shareable per-album player page.
+    path: '/album/:albumId',
+    name: 'AlbumPlayer',
+    component: AlbumPlayer,
+    props: true,
+    beforeEnter: async (_to, _from, next) => {
+      await ensureLibrary()
+      next()
+    }
+  },
+  {
+    // Player for whatever was playing last (or the first album).
+    path: '/playing',
+    name: 'NowPlaying',
+    component: AlbumPlayer,
+    beforeEnter: async (_to, _from, next) => {
+      await ensureLibrary()
+      next()
+    }
+  },
+  {
+    // Legacy browse URL from the original Vinyl-Vue routes.
     path: '/tower',
-    name: 'AlbumBrowse',
-    component: AlbumBrowse
+    redirect: '/?view=grid'
+  },
+  {
+    path: '/about',
+    name: 'About',
+    component: About
+  },
+  {
+    path: '/:pathMatch(.*)*',
+    redirect: '/'
   }
 ]
 

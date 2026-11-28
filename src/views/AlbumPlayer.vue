@@ -4,8 +4,8 @@ console.log('--- AlbumPlayer.vue script setup started ---'); // Add log at the v
 import { ref, computed, watch, watchEffect, onMounted, onUnmounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useLibraryStore } from '@/store/libraryStore';
-import { usePlayerStore } from '@/store/playerStore'; // Import the player store
-import { useNavigationStore } from '@/store/navigationStore'; // Import the navigation store
+import { usePlayerStore, readLastPlayed } from '@/store/playerStore'; // Import the player store
+import { PLAY_MODE_LABELS } from '@/utils/libraryView';
 import type { Album } from '@/services/musicService';
 
 // Import SVG assets
@@ -24,7 +24,6 @@ const route = useRoute();
 const router = useRouter(); // Add router instance
 const libraryStore = useLibraryStore();
 const playerStore = usePlayerStore(); // Get instance of player store
-const navigationStore = useNavigationStore(); // Get instance of navigation store
 
 // Prioritize albumId from props, otherwise use the route parameter
 const albumId = computed(() => props.albumId || route.params.albumId as string);
@@ -101,20 +100,18 @@ const scratchSoundRef = ref<HTMLAudioElement | null>(null);
 // Import the needle scratch sound effect file
 import scratchSound from '@/assets/scratch.m4a';
 
+// One-shot restore/anchor state for the current route
+const appliedRouteKey = ref('');
+
 // --- Load Album Data --- (Runs when albumId changes or library is loaded)
 watchEffect(async () => {
-  // First, check if there's a selected album ID in the navigation store
-  const selectedId = navigationStore.selectedAlbumId;
+  const explicitId = route.params.albumId as string | undefined;
   let id = albumId.value;
-  
-  // If a selected album ID exists in the navigation store, prioritize it
-  if (selectedId && selectedId !== '') {
-    console.log(`[AlbumPlayer] watchEffect: Using selected album ID from navigation store: ${selectedId}`);
-    id = selectedId;
-    // Clear it after use to avoid affecting subsequent navigation
-    navigationStore.clearSelectedAlbumId();
+  // /playing has no album id: resume the last played album, else the first.
+  if (!explicitId && !id) {
+    id = readLastPlayed()?.albumId || 'first';
   }
-  
+
   // Ensure the music library is loaded
   if (!libraryStore.isLoaded) {
     console.log('[AlbumPlayer] watchEffect: Library not loaded, fetching...');
@@ -147,9 +144,13 @@ watchEffect(async () => {
           console.log("[AlbumPlayer] watchEffect: Calling playerStore.loadAlbum");
           playerStore.loadAlbum(albumData); // Load album into the player store
       }
+    } else if (explicitId) {
+      // A shared /album/:albumId link with an unknown id goes back home
+      // (DESIGN.md §5.1) instead of silently playing something else.
+      console.log(`[AlbumPlayer] watchEffect: Album with ID ${id} not found, redirecting home`);
+      router.replace('/');
     } else {
       console.log(`[AlbumPlayer] watchEffect: Album with ID ${id} not found, loading first album instead`);
-      // If the specified album doesn't exist, load the first album
       const albums = libraryStore.getAllAlbums;
       if (albums.length > 0) {
         const firstAlbum = albums[0];
@@ -159,6 +160,32 @@ watchEffect(async () => {
     }
   }
 });
+
+// Apply the ?track=n anchor or restore the last-played position, once per
+// route, after the album lands in the player store. Never autoplays.
+watch([() => playerStore.currentAlbum, () => route.fullPath], () => {
+  const album = playerStore.currentAlbum;
+  if (!album) return;
+  const key = `${route.fullPath}::${album.id}`;
+  if (appliedRouteKey.value === key) return;
+  appliedRouteKey.value = key;
+
+  const trackParam = Number(route.query.track);
+  if (Number.isInteger(trackParam) && trackParam >= 1) {
+    playerStore.selectTrack(trackParam - 1);
+    return;
+  }
+  if (!route.params.albumId) {
+    const last = readLastPlayed();
+    if (last && last.albumId === album.id) {
+      playerStore.selectTrack(last.trackIndex);
+      playerStore.seek(last.currentTime);
+    }
+  }
+});
+
+// Keep the last-played record fresh as tracks change
+watch(() => playerStore.currentTrackIndex, () => playerStore.saveLastPlayed());
 
 // --- Sync Audio Element with Store State ---
 
@@ -254,10 +281,16 @@ watch(() => playerStore.volume, (newVolume) => {
 
 // --- Audio Element Event Handlers ---
 
+const lastSavedSecond = ref(-1);
 const handleTimeUpdate = () => {
   if (audioRef.value) {
     playerStore.updateCurrentTime(audioRef.value.currentTime);
-    // No other handling is needed here; the computed property will automatically update the tone arm angle
+    // Persist the resume point roughly every 5 seconds of playback
+    const second = Math.floor(audioRef.value.currentTime);
+    if (second % 5 === 0 && second !== lastSavedSecond.value) {
+      lastSavedSecond.value = second;
+      playerStore.saveLastPlayed();
+    }
   }
 };
 
@@ -269,8 +302,16 @@ const handleLoadedMetadata = () => {
 };
 
 const handleEnded = () => {
-  console.log('[AlbumPlayer] handleEnded: Calling nextTrack');
-  playerStore.nextTrack(); // Play next track when current one finishes
+  console.log('[AlbumPlayer] handleEnded: Advancing per play mode', playerStore.playMode);
+  const wasRepeatOne = playerStore.playMode === 'repeat-one';
+  const advanced = playerStore.advanceOnEnded();
+  playerStore.saveLastPlayed();
+  // Repeat-one keeps the same song, so the currentSong watcher will not
+  // reload the audio element — restart it manually.
+  if (advanced && wasRepeatOne && audioRef.value) {
+    audioRef.value.currentTime = 0;
+    audioRef.value.play().catch(() => { /* autoplay policies */ });
+  }
 };
 
 const handlePlay = () => {
@@ -326,10 +367,10 @@ const handlePlayButtonClick = () => {
   playerStore.togglePlayPause();
 };
 
-// Navigate to the album browse page
+// Navigate to the album browse page (home is the browser now)
 const navigateToAlbumBrowse = () => {
   console.log('[AlbumPlayer] Navigating to album browse');
-  router.push('/tower');
+  router.push('/');
 };
 
 // Handle record click event
@@ -383,7 +424,7 @@ onUnmounted(() => {
         <div class="player-view" style="overflow: visible;">
           <!-- Album cover container: cover -->
           <div class="cover" style="overflow: visible; padding-top: 25px;">
-            <router-link to="/tower" class="cover-link">
+            <router-link to="/" class="cover-link">
               <img 
                 :src="(localCurrentAlbum || currentAlbumFromStore)?.coverSrc" 
                 :alt="(localCurrentAlbum || currentAlbumFromStore)?.title" 
@@ -463,6 +504,14 @@ onUnmounted(() => {
               <img :src="nextButtonSvg" width="67" height="25" alt="Next Button" style="width: 100%; height: 100%; object-fit: contain;">
             </button>
           </div>
+
+          <!-- Play mode toggle: 顺序 / 单曲循环 / 随机 -->
+          <button
+            @click="playerStore.cyclePlayMode"
+            class="play-mode-button"
+            :title="'播放模式：' + PLAY_MODE_LABELS[playerStore.playMode]">
+            {{ PLAY_MODE_LABELS[playerStore.playMode] }}
+          </button>
         </div>
       </div>
     </div>
@@ -850,6 +899,23 @@ onUnmounted(() => {
   width: 40px;
   height: 40px;
   fill: white;
+}
+
+/* Play mode toggle */
+.play-mode-button {
+  align-self: flex-end;
+  margin: 0 6px;
+  padding: 6px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.35);
+  color: #eee;
+  font-size: 0.78rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.play-mode-button:hover {
+  border-color: rgba(255, 255, 255, 0.7);
 }
 
 /* Navigation buttons container */
