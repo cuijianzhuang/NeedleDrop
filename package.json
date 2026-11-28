@@ -13,7 +13,8 @@
     "upload-to-r2": "node scripts/upload-to-r2.js",
     "pages:dev": "npm run build && wrangler pages dev dist",
     "deploy": "npm run build && wrangler pages deploy",
-    "test": "vitest run"
+    "test": "vitest run",
+    "build-library": "node scripts/build-library.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.782.0",
