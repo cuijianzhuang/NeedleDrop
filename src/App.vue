@@ -1,7 +1,7 @@
 <template>
   <div class="app-container relative">
     <!-- Fixed title area -->
-    <div class="title-container fixed z-10 top-0 left-0 right-0">
+    <div v-if="!isAdmin" class="title-container fixed z-10 top-0 left-0 right-0">
       <h1>{{ siteStore.title }}</h1>
     </div>
 
@@ -16,7 +16,7 @@
   </div>
   
   <!-- Footer area - fixed at the bottom -->
-  <div class="footer fixed z-10 bottom-0 left-0 right-0">
+  <div v-if="!isAdmin" class="footer fixed z-10 bottom-0 left-0 right-0">
     <div class="flex justify-end w-full px-4 items-center">
       <template v-if="siteStore.hasStats">
         <p class="text-sm footer-item flex items-center">
@@ -42,7 +42,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue';
+import { ref, onMounted, onUnmounted, computed } from 'vue';
+import { useRoute } from 'vue-router';
+
+// The admin console brings its own chrome; hide the site title/footer.
+const route = useRoute();
+const isAdmin = computed(() => route.path.startsWith('/admin'));
 import { useSiteStore } from './store/siteStore';
 
 const siteStore = useSiteStore();

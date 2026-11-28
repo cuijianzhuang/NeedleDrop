@@ -55,6 +55,13 @@ const routes: Readonly<RouteRecordRaw[]> = [
     component: About
   },
   {
+    // Admin console (ADMIN.md A3). Lazy-loaded, not linked from the
+    // public navigation, and kept out of the index via robots meta.
+    path: '/admin',
+    name: 'Admin',
+    component: () => import('../views/Admin.vue')
+  },
+  {
     path: '/:pathMatch(.*)*',
     redirect: '/'
   }
