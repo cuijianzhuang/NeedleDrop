@@ -72,10 +72,10 @@ function itemStyle(offset: number) {
   if (offset === 0) {
     return { transform: 'translateZ(50px)', zIndex: 10, opacity: 1 }
   }
-  // iTunes-style: one constant steep angle per side and uniform spacing,
-  // so covers recede evenly instead of fanning out and bunching up.
+  // Reference geometry: ~54deg side angle, wide uniform spacing, gentle
+  // Z recession — side covers keep a readable sliver of front face.
   return {
-    transform: `translateX(${offset * 57}%) translateZ(${-abs * 75}px) rotateY(${-sign * 58}deg)`,
+    transform: `translateX(${offset * 59}%) translateZ(${-abs * 65}px) rotateY(${-sign * 54}deg)`,
     zIndex: 10 - abs,
     opacity: abs > 4 ? 0 : 1,
     pointerEvents: abs > 4 ? ('none' as const) : ('auto' as const),
@@ -152,14 +152,24 @@ function onItemClick(item: { album: Album; offset: number }) {
 .coverflow-bg {
   position: absolute;
   inset: -40px;
-  background-size: cover;
-  background-position: center right;
-  filter: blur(48px) brightness(0.3) saturate(0.55);
+  background-size: auto 96%;
+  background-repeat: no-repeat;
+  background-position: right -6% center;
+  /* Reference backdrop: a big near-grayscale silhouette of the focused
+     cover on the right side, not a full-bleed colour wash. */
+  filter: blur(46px) grayscale(0.95) brightness(0.78);
   transition: background-image 0.4s ease;
-  /* The blurred silhouette lives on the right side only, like the
-     reference site; the left two-thirds stay pure black. */
-  -webkit-mask-image: linear-gradient(to right, transparent 22%, rgba(0, 0, 0, 0.95) 68%);
-  mask-image: linear-gradient(to right, transparent 22%, rgba(0, 0, 0, 0.95) 68%);
+  -webkit-mask-image: linear-gradient(to right, transparent 42%, rgba(0, 0, 0, 0.95) 76%);
+  mask-image: linear-gradient(to right, transparent 42%, rgba(0, 0, 0, 0.95) 76%);
+}
+/* The reflection floor fades into pure black towards the bottom. */
+.coverflow::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  background: linear-gradient(to bottom, transparent 56%, rgba(0, 0, 0, 0.5) 82%, #000 97%);
+  pointer-events: none;
 }
 .coverflow-stage {
   position: absolute;
@@ -188,14 +198,14 @@ function onItemClick(item: { album: Album; offset: number }) {
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.65);
 }
 .coverflow-item .coverflow-reflection {
-  height: 52%;
+  height: 58%;
   object-fit: cover;
   object-position: top;
   transform: scaleY(-1);
-  margin-top: 6px;
-  opacity: 0.42;
-  -webkit-mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.85), transparent 85%);
-  mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.85), transparent 85%);
+  margin-top: 5px;
+  opacity: 0.32;
+  -webkit-mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.8), transparent 72%);
+  mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.8), transparent 72%);
   box-shadow: none;
 }
 .coverflow-caption {
@@ -203,6 +213,7 @@ function onItemClick(item: { album: Album; offset: number }) {
   left: 0;
   right: 0;
   bottom: 5.5%;
+  z-index: 10;
   text-align: center;
   color: #fff;
   pointer-events: none;

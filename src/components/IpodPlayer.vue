@@ -6,7 +6,7 @@
         <div class="ipod-statusbar">
           <span class="ipod-status-title">{{ statusTitle }}</span>
           <span class="ipod-status-icons">
-            <span>{{ playerStore.isPlaying ? '▶' : '❚❚' }}</span>
+            <span v-if="screen === 'now'">{{ playerStore.isPlaying ? '▶' : '❚❚' }}</span>
             <span class="ipod-battery" aria-hidden="true"></span>
           </span>
         </div>
@@ -22,7 +22,7 @@
               @click="menuIndex = idx; activateMenuItem(item.id)"
             >
               <span>{{ item.label }}</span>
-              <span class="ipod-menu-arrow">›</span>
+              <span v-if="idx === menuIndex" class="ipod-menu-arrow">›</span>
             </div>
           </div>
           <img
@@ -128,9 +128,7 @@
         <button class="wheel-zone zone-menu" @click.stop="onMenu">MENU</button>
         <button class="wheel-zone zone-prev" @click.stop="onPrev" aria-label="Previous">⏮</button>
         <button class="wheel-zone zone-next" @click.stop="onNext" aria-label="Next">⏭</button>
-        <button class="wheel-zone zone-play" @click.stop="onPlayPause" aria-label="Play/Pause">
-          {{ playerStore.isPlaying ? '❚❚' : '▶' }}
-        </button>
+        <button class="wheel-zone zone-play" @click.stop="onPlayPause" aria-label="Play/Pause">▶❚❚</button>
         <button class="wheel-center" @click.stop="onCenter" aria-label="Select"></button>
       </div>
     </div>
@@ -400,7 +398,7 @@ function onWheelPointerUp() {
   width: min(330px, 94vw);
   max-height: 100%;
   background: linear-gradient(160deg, #2c2c30, #101012 60%);
-  border-radius: 28px;
+  border-radius: 34px;
   padding: 18px 18px 22px;
   box-shadow: 0 30px 70px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.15);
   display: flex;
@@ -422,15 +420,26 @@ function onWheelPointerUp() {
   font-family: -apple-system, 'Helvetica Neue', Arial, sans-serif;
 }
 .ipod-statusbar {
+  position: relative;
   flex: none;
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-end;
   align-items: center;
   padding: 5px 9px;
   background: linear-gradient(180deg, #fdfdfd, #cfcfd4);
   border-bottom: 1px solid rgba(0, 0, 0, 0.18);
   font-size: 0.72rem;
   font-weight: 600;
+  min-height: 15px;
+  box-sizing: content-box;
+}
+/* Reference status bar: the title is centred, battery sits right. */
+.ipod-status-title {
+  position: absolute;
+  left: 0;
+  right: 0;
+  text-align: center;
+  pointer-events: none;
 }
 .ipod-status-icons {
   display: inline-flex;
@@ -452,7 +461,7 @@ function onWheelPointerUp() {
   min-height: 0;
 }
 .ipod-menu-list {
-  flex: 1.15;
+  flex: 0.95;
   padding: 4px 0;
   min-width: 0;
 }
@@ -460,14 +469,14 @@ function onWheelPointerUp() {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 6px 8px 6px 10px;
-  font-size: 0.86rem;
-  font-weight: 600;
+  padding: 7px 10px;
+  font-size: 0.9rem;
+  font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
 }
 .ipod-menu-row.selected {
-  background: linear-gradient(180deg, #4a90d9, #2f6db3);
+  background: linear-gradient(180deg, #57a7e8, #2b6cb0);
   color: #fff;
 }
 .ipod-menu-arrow {
@@ -475,7 +484,7 @@ function onWheelPointerUp() {
   font-weight: 400;
 }
 .ipod-menu-art {
-  flex: 1;
+  flex: 1.05;
   min-width: 0;
   height: 100%;
   object-fit: cover;
