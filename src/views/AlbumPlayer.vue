@@ -12,9 +12,7 @@ import CoverBackdrop from '../components/CoverBackdrop.vue';;
 import { angleFromCenter, deltaAngle } from '@/utils/ipodWheel';
 import {
   angleFromMatrix,
-  audioRateFromAngularVelocity,
-  spinDelayForAngle,
-} from '@/utils/recordSpin';
+  spinDelayForAngle, scrubTargetTime } from '@/utils/recordSpin';
 import { PLAY_MODE_LABELS } from '@/utils/libraryView';
 import type { Album, Song } from '@/services/musicService';
 
@@ -777,9 +775,10 @@ const handleRecordClick = () => {
   }
 };
 
-// --- Drag-to-spin (Codrops RecordPlayer-style): grab the record and
-// spin/scratch it; the audio rate follows the hand, inertia decays
-// after release, then control hands back to the CSS spin in sync. ---
+// --- Drag the record to scrub: grab it and rotate — the disc
+// follows the hand and the playhead follows the disc (12s per
+// revolution, either direction). Inertia decays the disc after
+// release, then control hands back to the CSS spin in sync. ---
 const recordEl = ref<HTMLElement | null>(null);
 const manualSpin = ref(false);
 const manualAngle = ref(0);
@@ -794,7 +793,24 @@ const recordSpinStyle = computed(
 let spinPointer: {
   cx: number; cy: number; last: number; lastT: number;
   vel: number; total: number; startedAt: number;
+  scrubStart: number; scrubDeg: number; scrubAppliedAt: number;
 } | null = null;
+
+/** Move the playhead to where the hand has dragged the record:
+ *  the element seeks and the store time follows, so the info
+ *  box, the lyrics and the tonearm (all progress-driven) track
+ *  the scrub live. */
+function applyScrub(p: NonNullable<typeof spinPointer>, force = false) {
+  const audio = audioRef.value;
+  if (!audio) return;
+  const now = performance.now();
+  if (!force && now - p.scrubAppliedAt < 30) return;
+  p.scrubAppliedAt = now;
+  const target = scrubTargetTime(p.scrubStart, p.scrubDeg, audio.duration);
+  if (Math.abs(target - audio.currentTime) < 0.05) return;
+  audio.currentTime = target;
+  playerStore.seek(target);
+}
 let spinRaf: number | null = null;
 let suppressRecordClick = false;
 
@@ -830,12 +846,14 @@ function onRecordPointerDown(event: PointerEvent) {
     manualAngle.value = label ? angleFromMatrix(getComputedStyle(label).transform) : 0;
     manualSpin.value = true;
   }
-  if (audioRef.value) audioRef.value.preservesPitch = false;
   spinPointer = {
     cx, cy,
     last: angleFromCenter(event.clientX, event.clientY, cx, cy),
     lastT: performance.now(),
     vel: 0, total: 0, startedAt: performance.now(),
+    scrubStart: audioRef.value?.currentTime ?? 0,
+    scrubDeg: 0,
+    scrubAppliedAt: 0,
   };
   el.setPointerCapture(event.pointerId);
 }
@@ -852,9 +870,11 @@ function onRecordPointerMove(event: PointerEvent) {
   manualAngle.value += d;
   p.total += Math.abs(d);
   p.vel = p.vel * 0.65 + ((d / dt) * 1000) * 0.35;
-  if (playerStore.isPlaying && audioRef.value) {
-    audioRef.value.playbackRate = audioRateFromAngularVelocity(p.vel);
-  }
+  // Rotating the record scrubs the song: the playhead follows
+  // the accumulated drag angle (either direction, playing or
+  // paused — cueing works too).
+  p.scrubDeg += d;
+  applyScrub(p);
 }
 
 function onRecordPointerUp() {
@@ -867,8 +887,10 @@ function onRecordPointerUp() {
     return; // the click event that follows performs the usual action
   }
   suppressRecordClick = true;
-  // Inertia: the disc keeps the hand's velocity and decays; while
-  // playing, once it settles back to LP speed the CSS spin takes over.
+  applyScrub(p, true); // land the playhead exactly where the hand stopped
+  // Inertia: the disc keeps the hand's velocity and decays
+  // visually; the audio stays where the scrub left it, and once
+  // the disc settles the CSS spin takes over again.
   let vel = p.vel;
   let lastT = performance.now();
   const tick = () => {
@@ -878,7 +900,6 @@ function onRecordPointerUp() {
     vel *= Math.exp(-dt / 380);
     manualAngle.value += (vel * dt) / 1000;
     if (playerStore.isPlaying) {
-      if (audioRef.value) audioRef.value.playbackRate = audioRateFromAngularVelocity(vel);
       if (Math.abs(vel) <= 200) {
         handSpinBackToCss();
         return;

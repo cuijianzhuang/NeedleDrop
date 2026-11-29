@@ -36,3 +36,19 @@ export function spinDelayForAngle(angleDeg: number, periodSec = 20): number {
   const wrapped = ((angleDeg % 360) + 360) % 360
   return -(wrapped / 360) * periodSec
 }
+
+/** Scrubbing: while the record is dragged in a circle the song
+ *  position follows the hand — one full revolution moves the
+ *  playhead by this many seconds (a real LP revolution is 1.8s,
+ *  far too slow to travel a song; 12s/rev keeps fine control
+ *  while crossing a track in a handful of turns). */
+export const SCRUB_SECONDS_PER_REV = 12
+
+/** Playhead target for a scrub: start time plus the signed
+ *  accumulated drag angle, clamped inside the track (and shy
+ *  of the very end so a scrub never triggers 'ended'). */
+export function scrubTargetTime(startTime: number, accumulatedDeg: number, duration: number): number {
+  if (!Number.isFinite(duration) || duration <= 0) return startTime
+  const target = startTime + (accumulatedDeg / 360) * SCRUB_SECONDS_PER_REV
+  return Math.min(Math.max(target, 0), Math.max(0, duration - 0.05))
+}
