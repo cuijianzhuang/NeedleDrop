@@ -466,6 +466,14 @@ watch([() => playerStore.currentAlbum, () => route.fullPath], () => {
     return;
   }
   if (!route.params.albumId) {
+    // Returning to /playing mid-session (the now-playing pill):
+    // on the reference this is a pure route change, so when a
+    // track is already loaded the saved record must NOT be
+    // re-applied — re-selecting/re-seeking here restarts the
+    // song (a NetEase track even re-resolves its signed URL)
+    // and can pause it outright. The restore below is only
+    // for cold landings, with nothing loaded yet this session.
+    if (playerStore.isTrackLoaded) return;
     const last = readLastPlayed();
     if (last && last.albumId === album.id) {
       playerStore.selectTrack(last.trackIndex);
