@@ -42,11 +42,11 @@ jobs:
         run: npm run build:full
 
       # One deployment only: the Worker serves the built frontend from
-      # static assets and the /api backend (api/wrangler.toml).
+      # static assets and the /api backend (root wrangler.toml).
       - name: Deploy the Worker (frontend + API)
         if: steps.secrets_check.outputs.configured == 'true'
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: deploy --config api/wrangler.toml
+          command: deploy

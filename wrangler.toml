@@ -1,7 +1,22 @@
-# Cloudflare configuration for NeedleDrop.
-# The site deploys as ONE Worker (static assets + API, see
-# api/wrangler.toml) — this file is kept only so older Pages tooling
-# does not misread the project; the Pages project itself is retired.
+# NeedleDrop — the single deployment: one Worker serving the built
+# frontend (Workers Static Assets) plus the /api backend.
+# This file lives at the repo root on purpose: both GitHub Actions and
+# Cloudflare Workers Builds run a plain `wrangler deploy` here.
 name = "needledrop"
+main = "api/src/index.ts"
 compatibility_date = "2025-06-01"
-pages_build_output_dir = "dist"
+
+# The frontend build output, served by the same Worker.
+[assets]
+directory = "dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "needledrop"
+database_id = "0f9cc450-1dd1-4e41-8064-e1dfc4c999f8"
+
+[[r2_buckets]]
+binding = "MEDIA"
+bucket_name = "needledrop-data"
