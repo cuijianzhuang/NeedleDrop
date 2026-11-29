@@ -71,7 +71,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onActivated, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import CoverFlow from '../components/CoverFlow.vue'
 import miniRecord from '../assets/now-playing-record.svg'
@@ -169,6 +169,10 @@ watch(
 )
 onActivated(() => {
   leaveBrowseForIpod()
+  // Returning (cover click, back button, the exit flight):
+  // the flow sits on the currently playing album, wherever
+  // it was left — the exit flight lands on that centre.
+  coverFlowRef.value?.centerOnAlbum(playerStore.currentAlbum?.id)
   if (pageTransition.phase === 'idle') coverFlowRef.value?.resetItems()
 })
 
@@ -181,6 +185,8 @@ function handleImageError(event: Event) {
 onMounted(async () => {
   leaveBrowseForIpod()
   if (!libraryStore.isLoaded) await libraryStore.fetchLibrary()
+  await nextTick()
+  coverFlowRef.value?.centerOnAlbum(playerStore.currentAlbum?.id)
 })
 </script>
 

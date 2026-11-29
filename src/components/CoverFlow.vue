@@ -2,6 +2,7 @@
   <div
     ref="rootRef"
     class="coverflow"
+    :class="{ 'no-anim': instantJump }"
     @wheel.prevent="onWheel"
     @pointerdown="onPointerDown"
     @pointermove="onPointerMove"
@@ -54,7 +55,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onActivated, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { Album } from '../services/musicService'
 import CoverBackdrop from './CoverBackdrop.vue'
 import {
@@ -154,7 +155,27 @@ function fadeInItems() {
   })
 }
 
-defineExpose({ flightParts, resetItems, fadeInItems })
+const instantJump = ref(false)
+
+/** Jump the flow to a given album with no slide animation —
+ *  used when returning from the player: the flow must already
+ *  sit on the currently playing album (and publish that
+ *  centre rect) before the exit flight comes in to land on
+ *  it, so the jump is instant and the rect re-published once
+ *  the new centre has rendered. */
+function centerOnAlbum(albumId: string | null | undefined) {
+  if (!albumId) return
+  const idx = props.albums.findIndex((a) => a.id === albumId)
+  if (idx < 0 || idx === centerIndex.value) return
+  instantJump.value = true
+  centerIndex.value = idx
+  nextTick(() => {
+    publishCenterRect()
+    requestAnimationFrame(() => { instantJump.value = false })
+  })
+}
+
+defineExpose({ flightParts, resetItems, fadeInItems, centerOnAlbum })
 
 function stepBy(delta: number) {
   centerIndex.value = clampIndex(centerIndex.value + delta, props.albums.length)
@@ -252,6 +273,9 @@ onUnmounted(() => {
   height: 420px;
   width: 100%;
   flex: none;
+}
+.coverflow.no-anim .coverflow-item {
+  transition: none;
 }
 .coverflow-item {
   position: absolute;
