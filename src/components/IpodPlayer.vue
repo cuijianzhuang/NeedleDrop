@@ -1,5 +1,5 @@
 <template>
-  <div class="ipod-wrap">
+  <div class="ipod-wrap" @pointerdown="poke">
     <div class="ipod">
       <!-- Screen -->
       <div class="ipod-screen">
@@ -25,13 +25,17 @@
               <span v-if="idx === menuIndex" class="ipod-menu-arrow">›</span>
             </div>
           </div>
-          <img
-            v-if="menuPreview"
-            :src="menuPreview"
-            alt=""
-            class="ipod-menu-art"
-            draggable="false"
-          />
+          <div class="ipod-menu-art" aria-hidden="true">
+            <img
+              v-for="(src, i) in previewCovers"
+              :key="src"
+              :src="src"
+              alt=""
+              class="ipod-menu-art-img"
+              :class="{ active: i === previewIndex }"
+              draggable="false"
+            />
+          </div>
         </div>
 
         <!-- Album list -->
@@ -73,6 +77,20 @@
           <p v-if="siteStore.config.description" class="ipod-about-line">{{ siteStore.config.description }}</p>
           <p class="ipod-about-line">{{ allAlbums.length }} albums · {{ totalTracks }} songs</p>
           <p v-if="siteStore.config.authorName" class="ipod-about-line">crafted by {{ siteStore.config.authorName }}</p>
+        </div>
+
+        <!-- Settings (ipod-classic-js reference): play mode, clicker, haptics -->
+        <div v-else-if="screen === 'settings'" class="ipod-list">
+          <div
+            v-for="(row, idx) in settingRows"
+            :key="row.id"
+            class="ipod-list-row"
+            :class="{ selected: idx === settingsIndex }"
+            @click="settingsIndex = idx; cycleSetting(row.id, 1)"
+          >
+            <span class="ipod-list-title">{{ row.label }}</span>
+            <span class="ipod-setting-value">{{ row.value }}</span>
+          </div>
         </div>
 
         <!-- Track list mode (center button toggles) -->
@@ -155,7 +173,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { usePlayerStore } from '../store/playerStore'
 import { useLibraryStore } from '../store/libraryStore'
@@ -197,11 +215,12 @@ const remaining = computed(() => {
 const volumePct = computed(() => `${Math.round(playerStore.volume * 100)}%`)
 
 // --- Screen state machine: now ⇄ menu → albums / about / tracks ---
-type Screen = 'now' | 'menu' | 'tracks' | 'albums' | 'about' | 'coverflow'
+type Screen = 'now' | 'menu' | 'tracks' | 'albums' | 'about' | 'coverflow' | 'settings'
 const screen = ref<Screen>('now')
 const listIndex = ref(0)
 const menuIndex = ref(0)
 const albumsIndex = ref(0)
+const settingsIndex = ref(0)
 const cfIndex = ref(0)
 const listEl = ref<HTMLElement | null>(null)
 
@@ -212,24 +231,149 @@ const statusTitle = computed(() => {
     case 'albums': return 'Albums'
     case 'about': return 'About'
     case 'coverflow': return 'Cover Flow'
+    case 'settings': return 'Settings'
     default: return 'Now Playing'
   }
 })
 
-type MenuItemId = 'coverflow' | 'albums' | 'shuffle' | 'about' | 'now'
+type MenuItemId = 'coverflow' | 'albums' | 'shuffle' | 'settings' | 'about' | 'now'
 const menuItems = computed<{ id: MenuItemId; label: string }[]>(() => {
   const items: { id: MenuItemId; label: string }[] = [
     { id: 'coverflow', label: 'Cover Flow' },
     { id: 'albums', label: 'Albums' },
     { id: 'shuffle', label: 'Shuffle Songs' },
+    { id: 'settings', label: 'Settings' },
     { id: 'about', label: 'About' },
   ]
   if (currentSong.value) items.push({ id: 'now', label: 'Now Playing' })
   return items
 })
-const menuPreview = computed(
-  () => album.value?.coverSrc ?? allAlbums.value[0]?.coverSrc ?? '',
-)
+// --- Menu preview: Ken Burns crossfade over the library's covers
+// (ipod-classic-js split-screen previews do the same). ---
+const previewCovers = computed(() => {
+  const seen = new Set<string>()
+  const covers: string[] = []
+  for (const a of allAlbums.value) {
+    if (a.coverSrc && !seen.has(a.coverSrc)) {
+      seen.add(a.coverSrc)
+      covers.push(a.coverSrc)
+    }
+  }
+  return covers
+})
+const previewIndex = ref(0)
+let previewTimer: ReturnType<typeof setInterval> | null = null
+watch(screen, (s) => {
+  if (previewTimer) {
+    clearInterval(previewTimer)
+    previewTimer = null
+  }
+  if (s === 'menu' && previewCovers.value.length > 1) {
+    previewTimer = setInterval(() => {
+      previewIndex.value = (previewIndex.value + 1) % previewCovers.value.length
+    }, 3000)
+  }
+})
+
+// --- Clicker + haptics (ipod-classic-js has both, with toggles) ---
+const CLICKER_KEY = 'needledrop:ipod-clicker'
+const HAPTICS_KEY = 'needledrop:ipod-haptics'
+function readToggle(key: string): boolean {
+  try {
+    return localStorage.getItem(key) !== 'off'
+  } catch {
+    return true
+  }
+}
+const clickerOn = ref(readToggle(CLICKER_KEY))
+const hapticsOn = ref(readToggle(HAPTICS_KEY))
+let audioCtx: AudioContext | null = null
+let noiseBuf: AudioBuffer | null = null
+
+function tick() {
+  if (hapticsOn.value) {
+    try {
+      navigator.vibrate?.(1)
+    } catch {
+      /* unsupported */
+    }
+  }
+  if (!clickerOn.value) return
+  try {
+    audioCtx ??= new AudioContext()
+    if (audioCtx.state === 'suspended') void audioCtx.resume()
+    if (!noiseBuf) {
+      noiseBuf = audioCtx.createBuffer(1, audioCtx.sampleRate * 0.03, audioCtx.sampleRate)
+      const data = noiseBuf.getChannelData(0)
+      for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length)
+    }
+    const src = audioCtx.createBufferSource()
+    src.buffer = noiseBuf
+    const filter = audioCtx.createBiquadFilter()
+    filter.type = 'bandpass'
+    filter.frequency.value = 3200
+    filter.Q.value = 1.1
+    const gain = audioCtx.createGain()
+    gain.gain.value = 0.1
+    src.connect(filter)
+    filter.connect(gain)
+    gain.connect(audioCtx.destination)
+    src.start()
+  } catch {
+    /* audio unavailable — stay silent */
+  }
+}
+
+// --- Idle: drift back to Now Playing, like the reference iPod ---
+const lastInteraction = ref(Date.now())
+function poke() {
+  lastInteraction.value = Date.now()
+}
+let idleTimer: ReturnType<typeof setInterval> | null = null
+onMounted(() => {
+  idleTimer = setInterval(() => {
+    if (
+      playerStore.isPlaying &&
+      screen.value !== 'now' &&
+      screen.value !== 'coverflow' &&
+      Date.now() - lastInteraction.value > 25000
+    ) {
+      screen.value = 'now'
+    }
+  }, 1000)
+})
+onUnmounted(() => {
+  if (idleTimer) clearInterval(idleTimer)
+  if (previewTimer) clearInterval(previewTimer)
+})
+
+// --- Settings screen ---
+type SettingId = 'playMode' | 'clicker' | 'haptics'
+const settingRows = computed<{ id: SettingId; label: string; value: string }[]>(() => [
+  { id: 'playMode', label: 'Play Mode', value: PLAY_MODE_LABELS[playerStore.playMode] },
+  { id: 'clicker', label: 'Clicker', value: clickerOn.value ? 'On' : 'Off' },
+  { id: 'haptics', label: 'Haptics', value: hapticsOn.value ? 'On' : 'Off' },
+])
+
+function cycleSetting(id: SettingId, dir: number) {
+  poke()
+  if (id === 'playMode') {
+    // The store cycles forward only; step backwards via two forwards.
+    const steps = dir >= 0 ? 1 : 2
+    for (let i = 0; i < steps; i++) playerStore.cyclePlayMode()
+  } else if (id === 'clicker') {
+    clickerOn.value = !clickerOn.value
+    try {
+      localStorage.setItem(CLICKER_KEY, clickerOn.value ? 'on' : 'off')
+    } catch { /* private mode */ }
+  } else {
+    hapticsOn.value = !hapticsOn.value
+    try {
+      localStorage.setItem(HAPTICS_KEY, hapticsOn.value ? 'on' : 'off')
+    } catch { /* private mode */ }
+  }
+  tick()
+}
 
 // --- In-iPod Cover Flow (white screen, like the reference) ---
 const cfAlbum = computed(() => allAlbums.value[cfIndex.value] ?? null)
@@ -295,6 +439,10 @@ function activateMenuItem(id: MenuItemId) {
       screen.value = 'coverflow'
       break
     }
+    case 'settings':
+      settingsIndex.value = 0
+      screen.value = 'settings'
+      break
     case 'albums':
       screen.value = 'albums'
       scrollSelectedIntoView()
@@ -321,7 +469,12 @@ function activateMenuItem(id: MenuItemId) {
 }
 
 function onCenter() {
+  poke()
+  tick()
   switch (screen.value) {
+    case 'settings':
+      cycleSetting(settingRows.value[settingsIndex.value].id, 1)
+      break
     case 'now':
       screen.value = 'tracks'
       scrollSelectedIntoView()
@@ -355,11 +508,20 @@ function onCenter() {
 }
 
 function onMenu() {
+  poke()
+  tick()
   if (screen.value === 'menu') router.push('/')
   else screen.value = 'menu'
 }
 
 function moveSelection(dir: number) {
+  poke()
+  tick()
+  if (screen.value === 'settings') {
+    const n = settingRows.value.length
+    settingsIndex.value = (settingsIndex.value + dir + n) % n
+    return
+  }
   if (screen.value === 'tracks') {
     listIndex.value = (listIndex.value + dir + songs.value.length) % songs.value.length
     scrollSelectedIntoView()
@@ -378,16 +540,22 @@ function moveSelection(dir: number) {
 }
 
 function onPrev() {
+  poke()
   if (screen.value === 'now') playerStore.previousTrack()
+  else if (screen.value === 'settings') cycleSetting(settingRows.value[settingsIndex.value].id, -1)
   else moveSelection(-1)
 }
 
 function onNext() {
+  poke()
   if (screen.value === 'now') playerStore.nextTrack()
+  else if (screen.value === 'settings') cycleSetting(settingRows.value[settingsIndex.value].id, 1)
   else moveSelection(1)
 }
 
 function onPlayPause() {
+  poke()
+  tick()
   if (screen.value === 'tracks') {
     screen.value = 'now'
     return
@@ -610,11 +778,47 @@ function onWheelPointerUp() {
   font-weight: 400;
 }
 .ipod-menu-art {
+  position: relative;
   flex: 1.05;
   min-width: 0;
   height: 100%;
+  overflow: hidden;
+}
+
+/* Ken Burns preview stack: crossfade + slow drift, like
+   ipod-classic-js's split-screen menu previews. */
+.ipod-menu-art-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   object-fit: cover;
-  display: block;
+  opacity: 0;
+  transition: opacity 0.9s ease;
+}
+.ipod-menu-art-img.active {
+  opacity: 1;
+  animation: ipod-kenburns 7s ease-out forwards;
+}
+@keyframes ipod-kenburns {
+  from {
+    transform: scale(1) translateX(0);
+  }
+  to {
+    transform: scale(1.14) translateX(2.5%);
+  }
+}
+
+.ipod-setting-value {
+  color: #0a64d8;
+  font-weight: 600;
+  font-size: 0.82rem;
+  margin-left: auto;
+  padding-left: 10px;
+  white-space: nowrap;
+}
+.ipod-list-row.selected .ipod-setting-value {
+  color: #fff;
 }
 .ipod-about {
   flex: 1;
