@@ -47,6 +47,14 @@ const isIpodSkin = computed(
   () => resolvePlayerSkin(siteStore.config.playerSkin, isMobileViewport.value) === 'ipod',
 );
 
+// The iPod page is just the device on the page background (like the
+// reference): hide the site title while the iPod skin is active.
+watch(isIpodSkin, (on) => {
+  document.body.classList.toggle('ipod-mode', on);
+}, { immediate: true });
+onUnmounted(() => document.body.classList.remove('ipod-mode'));
+
+
 // Prioritize albumId from props, otherwise use the route parameter
 const albumId = computed(() => props.albumId || route.params.albumId as string);
 const localCurrentAlbum = ref<Album | null>(null); // Keep a local ref for initial load
@@ -929,12 +937,12 @@ onUnmounted(() => {
   
   <!-- Lyrics: toggle + synced panel (NetEase tracks only) -->
   <button
-    v-if="playerStore.lyricLines.length"
+    v-if="playerStore.lyricLines.length && !isIpodSkin"
     class="lyrics-toggle"
     :class="{ active: lyricsOpen }"
     @click="lyricsOpen = !lyricsOpen"
   >歌词</button>
-  <aside v-if="lyricsOpen && playerStore.lyricLines.length" ref="lyricsPanel" class="lyrics-panel">
+  <aside v-if="lyricsOpen && playerStore.lyricLines.length && !isIpodSkin" ref="lyricsPanel" class="lyrics-panel">
     <button
       v-for="(line, index) in playerStore.lyricLines"
       :key="index"

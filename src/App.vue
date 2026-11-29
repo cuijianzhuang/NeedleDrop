@@ -151,6 +151,9 @@ body {
 /* ===== Desktop Styles ===== */
 
 /* Title styles */
+body.ipod-mode .title-container {
+  display: none;
+}
 .title-container {
   position: fixed;
   top: 0;

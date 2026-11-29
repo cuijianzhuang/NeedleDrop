@@ -735,7 +735,7 @@ function onCfClickCapture(event: MouseEvent) {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 84px 12px 64px;
+  padding: 20px 12px 64px;
   box-sizing: border-box;
   background: radial-gradient(120% 90% at 50% 28%, #9d9d9d, #787878 55%, #5a5a5a);
 }
