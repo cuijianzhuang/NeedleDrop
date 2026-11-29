@@ -29,3 +29,5 @@ dist-ssr
 
 # sitemap file
 sitemap.xml.wrangler
+
+.dev.vars

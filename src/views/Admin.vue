@@ -47,7 +47,33 @@ const CONFIG_GROUPS: { title: string; keys: string[] }[] = [
 ]
 const configGroupFields = (keys: string[]) => CONFIG_FIELDS.filter((f) => keys.includes(f.key))
 
-const CONFIG_FIELDS: { key: string; label: string; hint?: string }[] = [
+// Editor comboboxes (pick from the dropdown or type a new
+// value — the fields stay free text underneath).
+const GENRE_PRESETS = ['摇滚', '流行', '民谣', '爵士', '蓝调', '古典', '电子', '说唱', '乡村', '金属', '朋克', 'R&B', '独立', '原声', '华语流行', '粤语流行', '台语流行']
+const genreOptions = computed(() => [
+  ...new Set([...GENRE_PRESETS, ...(draft.value?.albums ?? []).map((a) => a.genre).filter(Boolean)]),
+])
+const folderOptions = computed(() => [
+  ...new Set((draft.value?.albums ?? []).map((a) => a.folder).filter(Boolean)),
+])
+const yearOptions = computed(() => {
+  const now = new Date().getFullYear()
+  return Array.from({ length: now - 1949 }, (_, i) => String(now - i))
+})
+function sourceChip(a: { id: string }): string {
+  if (a.id.startsWith('netease-album')) return '网易云专辑'
+  if (a.id.startsWith('netease-playlist')) return '网易云歌单'
+  if (a.id.startsWith('netease-')) return '网易云'
+  return ''
+}
+function colorValue(v: string | undefined): string {
+  return /^#[0-9a-f]{6}$/i.test(v ?? '') ? (v as string) : '#000000'
+}
+function onColorInput(key: string, e: Event) {
+  if (draft.value) draft.value.config[key] = (e.target as HTMLInputElement).value
+}
+
+const CONFIG_FIELDS: { key: string; label: string; hint?: string; options?: { value: string; label: string }[]; color?: boolean }[] = [
   { key: 'title', label: '站名' },
   { key: 'subtitle', label: '副标题' },
   { key: 'description', label: '简介' },
@@ -55,9 +81,9 @@ const CONFIG_FIELDS: { key: string; label: string; hint?: string }[] = [
   { key: 'authorUrl', label: '作者链接' },
   { key: 'baseUrl', label: '站点地址' },
   { key: 'mediaBaseUrl', label: '媒体基址', hint: '封面与音频的根地址，如 /records 或 R2 公开域名' },
-  { key: 'playerSkin', label: '播放器皮肤', hint: 'vinyl 或 ipod（手机端始终 iPod）' },
-  { key: 'wheelColor', label: 'iPod 滚轮色', hint: '如 #e52d27' },
-  { key: 'neteaseEnabled', label: '网易云对接', hint: 'true 开启 / false 关闭（搜索页与导入）' },
+  { key: 'playerSkin', label: '播放器皮肤', hint: '手机端始终 iPod', options: [{ value: 'vinyl', label: '黑胶唱机' }, { value: 'ipod', label: 'iPod' }] },
+  { key: 'wheelColor', label: 'iPod 滚轮色', hint: '点色块选色，或直接填 #rrggbb', color: true },
+  { key: 'neteaseEnabled', label: '网易云对接', hint: '搜索页与导入', options: [{ value: 'true', label: '开启' }, { value: 'false', label: '关闭' }] },
   { key: 'statsApiUrl', label: '统计接口地址' },
   { key: 'umamiSrc', label: 'Umami 脚本地址' },
   { key: 'umamiWebsiteId', label: 'Umami 站点 ID' },
@@ -452,7 +478,11 @@ onMounted(() => {
             @click="selectedId = album.id"
           >
             <img v-if="coverPreview(album)" :src="coverPreview(album)" alt="" />
-            <span class="album-meta">{{ album.artist }} · {{ album.title }}<small>{{ album.tracks.length }} 首</small></span>
+            <span class="album-meta">
+              <span class="album-line1">{{ album.title || '未命名专辑' }}</span>
+              <span class="album-line2">{{ album.artist }}<span v-if="album.year"> · {{ album.year }}</span><span v-if="album.genre"> · {{ album.genre }}</span></span>
+              <small>{{ album.tracks.length }} 首<span v-if="sourceChip(album)" class="mini-chip">{{ sourceChip(album) }}</span></small>
+            </span>
           </button>
           <p v-if="!draft.albums.length" class="hint pad">暂无专辑，点上面新建。</p>
         </aside>
@@ -474,9 +504,9 @@ onMounted(() => {
           <div class="admin-fields">
             <label>艺人<input v-model="selected.artist" /></label>
             <label>标题<input v-model="selected.title" /></label>
-            <label>年份<input v-model="selected.year" /></label>
-            <label>流派<input v-model="selected.genre" /></label>
-            <label>文件夹<input v-model="selected.folder" /></label>
+            <label>年份<input v-model="selected.year" list="nd-years" /></label>
+            <label>流派<input v-model="selected.genre" list="nd-genres" /></label>
+            <label>文件夹<input v-model="selected.folder" list="nd-folders" /></label>
             <label>排序<input v-model.number="selected.sort" type="number" /></label>
             <label class="wide">封面（相对媒体路径或 URL）
               <span class="row">
@@ -485,6 +515,10 @@ onMounted(() => {
               </span>
             </label>
           </div>
+
+          <datalist id="nd-years"><option v-for="y in yearOptions" :key="y" :value="y" /></datalist>
+          <datalist id="nd-genres"><option v-for="g in genreOptions" :key="g" :value="g" /></datalist>
+          <datalist id="nd-folders"><option v-for="f in folderOptions" :key="f" :value="f" /></datalist>
 
           <h4>曲目</h4>
           <table class="admin-tracks">
@@ -526,7 +560,14 @@ onMounted(() => {
           <div class="admin-fields">
             <label v-for="field in configGroupFields(group.keys)" :key="field.key" :class="{ wide: field.key === 'about' }">
               {{ field.label }}<span v-if="field.hint" class="hint">（{{ field.hint }}）</span>
-              <textarea v-if="field.key === 'about'" v-model="draft.config[field.key]" rows="5"></textarea>
+              <select v-if="field.options" v-model="draft.config[field.key]">
+                <option v-for="opt in field.options" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+              </select>
+              <span v-else-if="field.color" class="row">
+                <input v-model="draft.config[field.key]" />
+                <input type="color" class="color-swatch" :value="colorValue(draft.config[field.key])" @input="onColorInput(field.key, $event)" />
+              </span>
+              <textarea v-else-if="field.key === 'about'" v-model="draft.config[field.key]" rows="5"></textarea>
               <input v-else v-model="draft.config[field.key]" />
             </label>
           </div>
@@ -903,4 +944,9 @@ label.upload:hover { background: #332d29; }
   .admin-fields { grid-template-columns: 1fr; }
   .admin-head { justify-content: center; }
 }
+.album-meta { white-space: normal; }
+.album-line1 { display: block; font-weight: 600; color: #ece7df; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.album-line2 { display: block; color: #b6b0a8; font-size: 12.5px; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mini-chip { display: inline-block; margin-left: 7px; padding: 0 6px; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 999px; font-size: 10.5px; line-height: 16px; color: #cfc9c0; vertical-align: 1px; }
+.color-swatch { flex: none; width: 42px; height: 38px; padding: 2px; margin-top: 6px; background: #26221f; border: 1px solid rgba(255, 255, 255, 0.13); border-radius: 10px; cursor: pointer; }
 </style>
