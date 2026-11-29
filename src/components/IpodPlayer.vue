@@ -774,6 +774,11 @@ function onCfClickCapture(event: MouseEvent) {
   overflow: hidden;
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.9), 0 2px 4px rgba(0, 0, 0, 0.25);
   font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  /* The vinyl page centres its text; the reference iPod screen is
+     left-aligned (only the status title, captions and the lyric
+     line centre themselves). Without this the Now Playing meta
+     inherited centering from the player page. */
+  text-align: left;
 }
 .ipod-statusbar {
   position: relative;
@@ -1057,14 +1062,8 @@ function onCfClickCapture(event: MouseEvent) {
   font-size: 0.72rem;
   margin-top: 10px;
 }
-.ipod-now.has-lyric { flex: none; }
-.ipod-now.has-lyric .ipod-cover-wrap { width: 74px; }
 .ipod-now.has-lyric .ipod-cover-reflection { display: none; }
 .ipod-now.has-lyric .ipod-trackno { display: none; }
-.ipod-now.has-lyric .ipod-album { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ipod-now.has-lyric .ipod-song {
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-}
 /* The app loads no CSS reset, so <p> keeps its default 1em block
    margins inside the iPod screen — they silently inflate every
    stack (the Now Playing meta overflowed its row by ~30px).
