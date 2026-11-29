@@ -1,7 +1,8 @@
 <template>
   <div v-if="!isMobileViewport" class="browse">
-    <!-- Toolbar: grid view only (the reference home is a clean Cover Flow) -->
-    <div v-if="view === 'grid'" class="browse-toolbar">
+    <!-- Toolbar: search + view toggle, always available so a
+         specific song can be found from either view. -->
+    <div class="browse-toolbar">
       <input
         v-model="query"
         type="search"
@@ -10,7 +11,7 @@
         aria-label="Search albums, artists or tracks"
       />
       <div class="view-toggle" role="group" aria-label="View mode">
-        <button @click="setView('flow')">封面流</button>
+        <button :class="{ active: view === 'flow' }" @click="setView('flow')">封面流</button>
         <button :class="{ active: view === 'grid' }" @click="setView('grid')">网格</button>
       </div>
     </div>
@@ -44,6 +45,22 @@
 
     <!-- Grid view, grouped by artist -->
     <div v-else class="grid-scroll">
+      <section v-if="query.trim() && songHits.length" class="song-results">
+        <h2 class="artist-heading">歌曲</h2>
+        <button
+          v-for="hit in songHits"
+          :key="`${hit.album.id}:${hit.trackIndex}`"
+          class="song-row"
+          @click="openAlbumAtTrack(hit.album, hit.trackIndex)"
+        >
+          <img :src="hit.album.coverSrc" alt="" class="song-thumb" @error="handleImageError" />
+          <span class="song-main">
+            <span class="song-title">{{ hit.title }}</span>
+            <span class="song-sub">{{ hit.album.artist }} · 《{{ hit.album.title }}》</span>
+          </span>
+          <span class="song-play" aria-hidden="true">▶</span>
+        </button>
+      </section>
       <section v-for="group in groups" :key="group.artist" class="artist-group">
         <h2 class="artist-heading">{{ group.artist }}</h2>
         <div class="album-row">
@@ -77,7 +94,7 @@ import CoverFlow from '../components/CoverFlow.vue'
 import miniRecord from '../assets/now-playing-record.svg'
 import { useLibraryStore } from '../store/libraryStore'
 import { usePlayerStore } from '../store/playerStore'
-import { groupAlbumsByArtist, searchAlbums, type SearchHit } from '../utils/libraryView'
+import { groupAlbumsByArtist, searchAlbums, searchSongs, type SearchHit } from '../utils/libraryView'
 import type { Album } from '../services/musicService'
 import { flyOutOfBrowse, pageTransition, prefersReducedMotion } from '../utils/pageTransition'
 
@@ -125,6 +142,14 @@ function setView(next: 'flow' | 'grid') {
 }
 
 const hits = computed<SearchHit[]>(() => searchAlbums(libraryStore.getAllAlbums, query.value))
+const songHits = computed(() => searchSongs(libraryStore.getAllAlbums, query.value))
+
+// Searching from the Cover Flow switches to the grid, where
+// the matches (albums and individual songs) can actually be
+// picked — the flow itself only flips album by album.
+watch(query, (q) => {
+  if (q.trim() && view.value === 'flow') setView('grid')
+})
 const hitAlbums = computed(() => hits.value.map((h) => h.album))
 const groups = computed(() => groupAlbumsByArtist(hitAlbums.value))
 
@@ -152,10 +177,19 @@ async function openAlbum(
     const parts = coverFlowRef.value?.flightParts()
     if (parts) await flyOutOfBrowse(parts, album.coverSrc, rect)
   }
+  pushAlbum(album, track ?? null)
+}
+
+function pushAlbum(album: Album, track: number | null) {
   router.push({
     path: `/album/${album.id}`,
-    query: track !== null && track !== undefined ? { track: String(track + 1) } : {},
+    query: track !== null ? { track: String(track + 1) } : {},
   })
+}
+
+/** Open an album at one specific song (search result row). */
+function openAlbumAtTrack(album: Album, trackIndex: number) {
+  pushAlbum(album, trackIndex)
 }
 
 // Returning from the player: once the exit flight ends the
@@ -321,6 +355,59 @@ onMounted(async () => {
 }
 .browse-message.error {
   color: #ffdddd;
+}
+.song-results {
+  margin-bottom: 28px;
+}
+.song-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  max-width: 760px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #fff;
+  cursor: pointer;
+  text-align: left;
+}
+.song-row:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+.song-thumb {
+  width: 42px;
+  height: 42px;
+  border-radius: 4px;
+  object-fit: cover;
+  flex: none;
+}
+.song-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.song-title {
+  font-size: 0.95rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.song-sub {
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 0.78rem;
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.song-play {
+  margin-left: auto;
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 0.8rem;
+  flex: none;
 }
 .grid-scroll {
   flex: 1;

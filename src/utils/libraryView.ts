@@ -48,6 +48,31 @@ export function searchAlbums(albums: Album[], query: string): SearchHit[] {
   return hits
 }
 
+export interface SongHit {
+  album: Album
+  trackIndex: number
+  title: string
+}
+
+/**
+ * Every song whose title matches the query (not just the first
+ * per album) — the pick-a-song list for the browse search.
+ */
+export function searchSongs(albums: Album[], query: string, limit = 50): SongHit[] {
+  const q = query.trim().toLowerCase()
+  if (!q) return []
+  const out: SongHit[] = []
+  for (const album of albums) {
+    album.songs.forEach((song, trackIndex) => {
+      if (song.title.toLowerCase().includes(q)) {
+        out.push({ album, trackIndex, title: song.title })
+      }
+    })
+    if (out.length >= limit) return out.slice(0, limit)
+  }
+  return out
+}
+
 export type PlayMode = 'sequence' | 'repeat-one' | 'shuffle'
 
 export const PLAY_MODES: PlayMode[] = ['sequence', 'repeat-one', 'shuffle']
