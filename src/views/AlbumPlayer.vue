@@ -399,12 +399,44 @@ const currentLyric = computed(() => {
   return index >= 0 ? playerStore.lyricLines[index] : null;
 });
 const lyricsPanel = ref<HTMLElement | null>(null);
-watch(activeLine, () => {
-  if (!lyricsOpen.value) return;
-  requestAnimationFrame(() => {
-    lyricsPanel.value?.querySelector('.lyric-line.active')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  });
+// Lyrics follow: while the lyrics tab is open, ease the panel's
+// scroll position every frame so the active line stays centred —
+// it rolls continuously with the progress (and follows scrub
+// jumps) instead of hopping once per line. A manual scroll
+// (wheel / touch) holds the follow off for a few seconds so the
+// user can look around; clicking a line still seeks as before.
+let lyricFollowRaf: number | null = null;
+let lyricHoldUntil = 0;
+function holdLyricFollow() {
+  lyricHoldUntil = performance.now() + 4000;
+}
+function stopLyricFollow() {
+  if (lyricFollowRaf !== null) cancelAnimationFrame(lyricFollowRaf);
+  lyricFollowRaf = null;
+}
+function runLyricFollow() {
+  stopLyricFollow();
+  const tick = () => {
+    lyricFollowRaf = requestAnimationFrame(tick);
+    const box = lyricsPanel.value;
+    if (!box || performance.now() < lyricHoldUntil) return;
+    const line = box.querySelector('.lyric-line.active');
+    if (!line) return;
+    const target =
+      box.scrollTop +
+      (line.getBoundingClientRect().top - box.getBoundingClientRect().top) -
+      box.clientHeight / 2 +
+      line.clientHeight / 2;
+    const diff = target - box.scrollTop;
+    box.scrollTop = Math.abs(diff) < 0.6 ? target : box.scrollTop + diff * 0.16;
+  };
+  lyricFollowRaf = requestAnimationFrame(tick);
+}
+watch(lyricsOpen, (open) => {
+  if (open) runLyricFollow();
+  else stopLyricFollow();
 });
+onUnmounted(stopLyricFollow);
 function seekToLine(line: LyricLine) {
   if (audioRef.value) audioRef.value.currentTime = line.time;
   playerStore.seek(line.time);
@@ -1201,7 +1233,7 @@ onUnmounted(() => {
         <p class="lyrics-title">{{ playerStore.currentSong?.title }}</p>
         <p class="lyrics-sub">{{ playerStore.currentAlbum?.artist }}<span v-if="playerStore.currentAlbum?.title"> · {{ playerStore.currentAlbum.title }}</span></p>
       </div>
-      <div ref="lyricsPanel" class="lyrics-scroll">
+      <div ref="lyricsPanel" class="lyrics-scroll" @wheel="holdLyricFollow" @touchmove="holdLyricFollow">
         <button
           v-for="(line, index) in playerStore.lyricLines"
           :key="index"
@@ -2136,7 +2168,9 @@ onUnmounted(() => {
 .lyrics-scroll {
   flex: 1;
   overflow-y: auto;
-  padding: 18px 14px 26px;
+  /* Generous block padding so the first and last lines can also
+     reach the centre while the follow-scroll rolls. */
+  padding: min(34vh, 300px) 14px;
   display: flex;
   flex-direction: column;
   gap: 4px;
