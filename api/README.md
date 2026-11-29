@@ -1,32 +1,39 @@
-# Backend (Pages Functions)
+# Backend + frontend: ONE Worker deployment
 
-The admin backend is **not a separate deployment**: it ships inside the
-NeedleDrop Pages project as Pages Functions (`functions/` at the repo
-root), so the frontend and backend deploy together, same origin.
+NeedleDrop ships as a **single Cloudflare Worker** (`needledrop`):
+the Worker serves the built frontend from Workers Static Assets and
+answers `/api/*` and `/media/*` itself. There is no Pages project and
+no second Worker.
 
 ```
-functions/
-  api/[[route]].ts     → all /api/* requests
-  media/[[path]].ts    → uploaded media from R2
-  _lib/handler.ts      → the whole backend (auth, draft, publish)
-  _lib/workers-types.d.ts
 api/
+  wrangler.toml        → Worker config: assets (../dist) + D1/R2 bindings
+  src/index.ts         → entry: /api|/media → handler, else static assets
+  src/handler.ts       → the whole backend (auth, draft, publish)
+  src/workers-types.d.ts
   schema.sql           → D1 schema
-  (this README)
 scripts/import-library.mjs → seed D1 from the bundled public/ files
+```
+
+Deploy (also what `.github/workflows/deploy.yml` runs on every push to
+main):
+
+```bash
+npm run build
+npx wrangler deploy --config api/wrangler.toml
 ```
 
 ## Resources (already provisioned for the production account)
 
-- D1 database `needledrop` (bound as `DB`, see root `wrangler.toml`)
+- D1 database `needledrop` (bound as `DB`, see `api/wrangler.toml`)
 - R2 bucket `needledrop-data` (bound as `MEDIA`) — published snapshots
   under `snapshots/`, uploads under `uploads/`
 
-## Secrets (Pages project env vars, per environment)
+## Secrets (Worker secrets)
 
 ```bash
-npx wrangler pages secret put SESSION_SECRET     # random; signs session cookies
-npx wrangler pages secret put ADMIN_SETUP_TOKEN  # one-time first-run setup gate
+npx wrangler secret put SESSION_SECRET --config api/wrangler.toml     # random; signs session cookies
+npx wrangler secret put ADMIN_SETUP_TOKEN --config api/wrangler.toml  # one-time first-run setup gate
 ```
 
 First run: open `/admin`, enter the setup token and a password; the

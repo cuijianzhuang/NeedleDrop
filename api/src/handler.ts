@@ -1,5 +1,5 @@
-// needledrop-api — admin backend, deployed WITH the frontend as
-// Cloudflare Pages Functions (one Pages project, one deployment).
+// NeedleDrop backend — part of the single Worker deployment (the
+// Worker also serves the frontend from static assets; see index.ts).
 //
 // Public reads serve the published snapshots from R2; the frontend falls
 // back to its bundled files whenever the API or a snapshot is missing,
@@ -10,7 +10,7 @@
 // the `admin:` prefix, never exposed through the config snapshot); the
 // first-run setup is gated by the ADMIN_SETUP_TOKEN secret. Sessions
 // are HMAC-signed tokens in an HttpOnly cookie, signed with the
-// SESSION_SECRET secret. Both secrets are Pages project env vars.
+// SESSION_SECRET secret. Both are Worker secrets.
 
 export interface Env {
   DB: D1Database
@@ -501,9 +501,8 @@ async function handleAdmin(request: Request, env: Env, path: string): Promise<Re
 
 // ------------------------------------------------------------- router
 
-/** Single entry point shared by the Pages Functions wrappers
- *  (functions/api/[[route]].ts and functions/media/[[path]].ts). The
- *  frontend and this API are one Pages deployment: /api and /media are
+/** Single entry point for the backend routes, called by the Worker
+ *  entry (index.ts) for /api/* and /media/* requests. Everything is
  *  same-origin with the site, so sessions are first-party cookies. */
 export async function handleRequest(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url)
