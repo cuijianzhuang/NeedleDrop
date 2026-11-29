@@ -12,5 +12,6 @@
   "umamiSrc": "",
   "umamiWebsiteId": "",
   "wheelColor": "#e52d27",
-  "apiBaseUrl": ""
+  "apiBaseUrl": "",
+  "neteaseEnabled": true
 }

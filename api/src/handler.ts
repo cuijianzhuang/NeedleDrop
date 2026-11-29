@@ -1,3 +1,13 @@
+import {
+  neteaseAccount,
+  neteaseAlbum,
+  neteasePlaylist,
+  neteaseQrCheck,
+  neteaseQrKey,
+  neteaseSearch,
+  neteaseSongUrl,
+} from './netease'
+
 // NeedleDrop backend — part of the single Worker deployment (the
 // Worker also serves the frontend from static assets; see index.ts).
 //
@@ -146,7 +156,7 @@ async function setConfigValue(env: Env, key: string, value: string): Promise<voi
 /** Public site config = site_config rows without the admin: prefix. */
 async function readPublicConfig(env: Env): Promise<Record<string, string>> {
   const { results } = await env.DB.prepare(
-    "SELECT key, value FROM site_config WHERE key NOT LIKE 'admin:%'",
+    "SELECT key, value FROM site_config WHERE key NOT LIKE 'admin:%' AND key NOT LIKE 'netease:%'",
   ).all<{ key: string; value: string }>()
   const config: Record<string, string> = {}
   for (const row of results) config[row.key] = row.value
@@ -156,7 +166,14 @@ async function readPublicConfig(env: Env): Promise<Record<string, string>> {
 // ---------------------------------------------------- snapshot build
 
 function isAbsoluteRef(ref: string): boolean {
-  return /^(https?:)?\/\//i.test(ref) || ref.startsWith('/') || ref.startsWith('data:')
+  // netease:<songId> refs also pass through: the player resolves them
+  // to a playable URL at play time via /api/netease/song-url.
+  return (
+    /^(https?:)?\/\//i.test(ref) ||
+    ref.startsWith('/') ||
+    ref.startsWith('data:') ||
+    ref.startsWith('netease:')
+  )
 }
 
 /** Compose the library JSON in exactly the bundled file's shape, so the
@@ -317,6 +334,7 @@ async function readDraft(env: Env): Promise<unknown> {
 }
 
 async function handleAdmin(request: Request, env: Env, path: string): Promise<Response> {
+  const url = new URL(request.url)
   // Public admin endpoints (setup + login + status).
   if (path === '/api/admin/setup' && request.method === 'POST') return handleSetup(request, env)
   if (path === '/api/admin/login' && request.method === 'POST') return handleLogin(request, env)
@@ -334,6 +352,35 @@ async function handleAdmin(request: Request, env: Env, path: string): Promise<Re
 
   if (path === '/api/admin/logout' && request.method === 'POST') {
     return json(request, { ok: true }, 200, { 'Set-Cookie': sessionCookieHeader('', 0) })
+  }
+  if (path === '/api/admin/netease/qr-key' && request.method === 'GET') {
+    try {
+      const key = await neteaseQrKey()
+      return json(request, { key, qrUrl: `https://music.163.com/login?codekey=${key}` })
+    } catch {
+      return json(request, { error: 'netease qr key failed' }, 502)
+    }
+  }
+  if (path === '/api/admin/netease/qr-check' && request.method === 'GET') {
+    const key = url.searchParams.get('key') || ''
+    if (!key) return json(request, { error: 'key required' }, 400)
+    const result = await neteaseQrCheck(key)
+    if (result.status === 803 && result.cookie) {
+      await setConfigValue(env, 'netease:cookie', result.cookie)
+      await audit(env, 'netease.login')
+      const account = await neteaseAccount(result.cookie)
+      return json(request, { status: 803, account })
+    }
+    return json(request, { status: result.status })
+  }
+  if (path === '/api/admin/netease/account' && request.method === 'GET') {
+    const account = await neteaseAccount((await getConfigValue(env, 'netease:cookie')) || '')
+    return json(request, { account })
+  }
+  if (path === '/api/admin/netease/logout' && request.method === 'POST') {
+    await setConfigValue(env, 'netease:cookie', '')
+    await audit(env, 'netease.logout')
+    return json(request, { ok: true })
   }
   if (path === '/api/admin/draft' && request.method === 'GET') {
     return json(request, await readDraft(env))
@@ -439,6 +486,42 @@ async function handleAdmin(request: Request, env: Env, path: string): Promise<Re
   return json(request, { error: 'not found' }, 404)
 }
 
+// ------------------------------------------------------------- netease
+
+async function handleNetease(request: Request, env: Env, path: string, url: URL): Promise<Response> {
+  const config = await readPublicConfig(env)
+  if (config.neteaseEnabled === 'false') return json(request, { error: 'netease disabled' }, 404)
+  const cookie = (await getConfigValue(env, 'netease:cookie')) || ''
+  try {
+    if (path === '/api/netease/search') {
+      const keywords = url.searchParams.get('keywords') || ''
+      if (!keywords) return json(request, { error: 'keywords required' }, 400)
+      const type = Number(url.searchParams.get('type') || 1) as 1 | 10 | 1000
+      const limit = Math.min(Number(url.searchParams.get('limit') || 30), 60)
+      const offset = Number(url.searchParams.get('offset') || 0)
+      return json(request, await neteaseSearch(keywords, type === 10 || type === 1000 ? type : 1, limit, offset))
+    }
+    if (path === '/api/netease/song-url') {
+      const id = Number(url.searchParams.get('id') || 0)
+      if (!id) return json(request, { error: 'id required' }, 400)
+      return json(request, { url: await neteaseSongUrl(id, cookie) })
+    }
+    if (path === '/api/netease/playlist') {
+      const id = Number(url.searchParams.get('id') || 0)
+      if (!id) return json(request, { error: 'id required' }, 400)
+      return json(request, await neteasePlaylist(id, cookie))
+    }
+    if (path === '/api/netease/album') {
+      const id = Number(url.searchParams.get('id') || 0)
+      if (!id) return json(request, { error: 'id required' }, 400)
+      return json(request, await neteaseAlbum(id, cookie))
+    }
+  } catch {
+    return json(request, { error: 'netease request failed' }, 502)
+  }
+  return json(request, { error: 'not found' }, 404)
+}
+
 // ------------------------------------------------------------- router
 
 /** Single entry point for the backend routes, called by the Worker
@@ -457,6 +540,9 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
   if (path === '/api/config' && request.method === 'GET') return serveSnapshot(request, env, CONFIG_SNAPSHOT_KEY)
   if (path.startsWith('/media/') && request.method === 'GET') {
     return serveMedia(request, env, decodeURIComponent(path.slice('/media/'.length)))
+  }
+  if (path.startsWith('/api/netease/') && request.method === 'GET') {
+    return handleNetease(request, env, path, url)
   }
   if (path.startsWith('/api/admin/')) return handleAdmin(request, env, path)
 

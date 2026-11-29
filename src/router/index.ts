@@ -55,6 +55,12 @@ const routes: Readonly<RouteRecordRaw[]> = [
     component: About
   },
   {
+    // NetEase search & play (Worker-proxied; see neteaseService).
+    path: '/netease',
+    name: 'NeteaseSearch',
+    component: () => import('../views/NeteaseSearch.vue')
+  },
+  {
     // Admin console (ADMIN.md A3). Lazy-loaded, not linked from the
     // public navigation, and kept out of the index via robots meta.
     path: '/admin',

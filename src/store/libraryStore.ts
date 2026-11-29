@@ -19,9 +19,18 @@ export const useLibraryStore = defineStore('library', () => {
   // Computed property to get all albums (read-only)
   const getAllAlbums = computed(() => albums.value)
 
+  // Transient albums that are not part of the published library —
+  // NetEase search results and opened collections live here for the
+  // session so the player pages can resolve them by id.
+  const externalAlbums = ref<Map<string, Album>>(new Map())
+
+  const registerExternalAlbum = (album: Album) => {
+    externalAlbums.value.set(album.id, album)
+  }
+
   // Function (acting like a getter) to find an album by its ID
   const getAlbumById = (id: string): Album | undefined => {
-    return albums.value.find(album => album.id === id)
+    return albums.value.find(album => album.id === id) ?? externalAlbums.value.get(id)
   }
 
   // --- Actions --- 
@@ -91,6 +100,7 @@ export const useLibraryStore = defineStore('library', () => {
     isLoaded,       // Expose state: if the library is loaded
     getAllAlbums,   // Expose getter: function to get all albums
     getAlbumById,   // Expose getter: function to find an album by ID
+    registerExternalAlbum, // Expose action: register a transient album
     fetchLibrary,   // Expose action: function to trigger loading the library
     refreshLibrary  // Expose action: function to force refresh the library
   }

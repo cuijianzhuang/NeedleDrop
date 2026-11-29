@@ -29,6 +29,12 @@ export interface Draft {
   config: Record<string, string>
 }
 
+export interface NeteaseAccount {
+  nickname: string
+  avatar: string
+  vipType: number
+}
+
 export interface PublishVersion {
   id: number
   note: string
@@ -95,6 +101,13 @@ export const adminApi = {
       body: JSON.stringify({ versionId }),
     }),
   audit: () => call<{ entries: AuditEntry[] }>('/api/admin/audit'),
+  neteaseQrKey: () => call<{ key: string; qrUrl: string }>('/api/admin/netease/qr-key'),
+  neteaseQrCheck: (key: string) =>
+    call<{ status: number; account?: NeteaseAccount | null }>(
+      `/api/admin/netease/qr-check?key=${encodeURIComponent(key)}`,
+    ),
+  neteaseAccount: () => call<{ account: NeteaseAccount | null }>('/api/admin/netease/account'),
+  neteaseLogout: () => call<{ ok: boolean }>('/api/admin/netease/logout', { method: 'POST' }),
   async upload(file: File): Promise<{ key: string; url: string }> {
     const form = new FormData()
     form.append('file', file)

@@ -19,6 +19,9 @@ export interface SiteConfig {
   about: string
   playerSkin: 'vinyl' | 'ipod'
   wheelColor: string
+  /** NetEase Cloud Music integration (search / import / playback via
+   *  the Worker's /api/netease adapter). On unless explicitly off. */
+  neteaseEnabled: boolean
   /** Base URL of the backend API. Empty (default) = same origin: the
    *  API runs as Pages Functions inside this very deployment. Set it
    *  only to point at a separately deployed API. */
@@ -39,6 +42,7 @@ export const SITE_DEFAULTS: SiteConfig = {
   about: '',
   playerSkin: 'vinyl',
   wheelColor: '#e52d27',
+  neteaseEnabled: true,
   apiBaseUrl: '',
 }
 
@@ -71,6 +75,11 @@ export function mergeSiteConfig(
     if (partial.playerSkin === 'ipod' || partial.playerSkin === 'vinyl') {
       merged.playerSkin = partial.playerSkin
     }
+    // Config snapshots store every value as a string; accept both the
+    // boolean and its string form.
+    const ne = (partial as Record<string, unknown>).neteaseEnabled
+    if (ne === false || ne === 'false') merged.neteaseEnabled = false
+    if (ne === true || ne === 'true') merged.neteaseEnabled = true
   }
   merged.baseUrl = merged.baseUrl.replace(/\/+$/, '')
   merged.mediaBaseUrl = merged.mediaBaseUrl.replace(/\/+$/, '')
