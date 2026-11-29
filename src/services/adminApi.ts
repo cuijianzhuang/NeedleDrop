@@ -63,14 +63,14 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 export const adminApi = {
   status: () => call<{ setupDone: boolean; authed: boolean }>('/api/admin/status'),
   setup: (setupToken: string, password: string) =>
-    call<{ ok: boolean }>('/api/admin/setup', {
+    call<{ ok: boolean; totpSecret: string; otpauthUrl: string }>('/api/admin/setup', {
       method: 'POST',
       body: JSON.stringify({ setupToken, password }),
     }),
-  login: (password: string) =>
+  login: (password: string, totp: string) =>
     call<{ ok: boolean }>('/api/admin/login', {
       method: 'POST',
-      body: JSON.stringify({ password }),
+      body: JSON.stringify({ password, totp }),
     }),
   logout: () => call<{ ok: boolean }>('/api/admin/logout', { method: 'POST' }),
   draft: () => call<Draft>('/api/admin/draft'),
