@@ -400,7 +400,7 @@ async function handleAdmin(request: Request, env: Env, path: string): Promise<Re
         )
         const data = (await relay.json()) as { status?: number; cookie?: string }
         if (relay.ok && data.status === 803 && data.cookie) {
-          await setConfigValue(env, 'netease:cookie', data.cookie)
+          await addNeteaseAccount(env, data.cookie, '')
           await audit(env, 'netease.login')
           const account = await neteaseAccount(data.cookie)
           return json(request, { status: 803, account })
@@ -414,7 +414,7 @@ async function handleAdmin(request: Request, env: Env, path: string): Promise<Re
     }
     const result = await neteaseQrCheck(key, session)
     if (result.status === 803 && result.cookie) {
-      await setConfigValue(env, 'netease:cookie', result.cookie)
+      await addNeteaseAccount(env, result.cookie, '')
       await audit(env, 'netease.login')
       const account = await neteaseAccount(result.cookie)
       // The authenticated session is stored server-side only; the
@@ -424,8 +424,68 @@ async function handleAdmin(request: Request, env: Env, path: string): Promise<Re
     return json(request, { status: result.status, session: result.session })
   }
   if (path === '/api/admin/netease/account' && request.method === 'GET') {
-    const account = await neteaseAccount((await getConfigValue(env, 'netease:cookie')) || '')
+    const accounts = await readNeteaseAccounts(env)
+    const account = accounts.length ? await neteaseAccount(accounts[0].cookie) : null
     return json(request, { account })
+  }
+  if (path === '/api/admin/netease/accounts' && request.method === 'GET') {
+    // List the pool (never the cookies), refreshing each
+    // profile so a lapsed login shows as invalid.
+    const accounts = await readNeteaseAccounts(env)
+    const out = []
+    let changed = false
+    for (const a of accounts) {
+      const profile = await neteaseAccount(a.cookie).catch(() => null)
+      if (
+        profile &&
+        (profile.nickname !== a.nickname || profile.avatar !== a.avatar || profile.vipType !== a.vipType)
+      ) {
+        a.nickname = profile.nickname
+        a.avatar = profile.avatar
+        a.vipType = profile.vipType
+        changed = true
+      }
+      out.push(publicNeteaseAccount(a, !!profile))
+    }
+    if (changed) await writeNeteaseAccounts(env, accounts)
+    return json(request, { accounts: out })
+  }
+  if (path === '/api/admin/netease/accounts' && request.method === 'POST') {
+    const body = (await request.json().catch(() => null)) as { cookie?: string; label?: string } | null
+    const cookie = (body?.cookie || '').trim()
+    if (!cookie || !cookie.includes('MUSIC_U')) {
+      return json(request, { error: 'cookie 里没有 MUSIC_U，可能复制不完整' }, 400)
+    }
+    const profile = await neteaseAccount(cookie)
+    if (!profile) {
+      return json(request, { error: 'cookie 无效或已过期，重新登录网易云后再复制' }, 400)
+    }
+    const entry = await addNeteaseAccount(env, cookie, (body?.label || '').trim())
+    await audit(env, 'netease.account_add')
+    return json(request, { account: publicNeteaseAccount(entry, true) })
+  }
+  const neAccountMatch = path.match(/^\/api\/admin\/netease\/accounts\/(.+)$/)
+  if (neAccountMatch && request.method === 'DELETE') {
+    const id = decodeURIComponent(neAccountMatch[1])
+    const accounts = await readNeteaseAccounts(env)
+    const next = accounts.filter((a) => a.id !== id)
+    if (next.length !== accounts.length) {
+      await writeNeteaseAccounts(env, next)
+      await audit(env, 'netease.account_remove')
+    }
+    return json(request, { ok: true })
+  }
+  if (neAccountMatch && request.method === 'POST' && neAccountMatch[1].endsWith('/primary')) {
+    const id = decodeURIComponent(neAccountMatch[1].slice(0, -'/primary'.length))
+    const accounts = await readNeteaseAccounts(env)
+    const idx = accounts.findIndex((a) => a.id === id)
+    if (idx > 0) {
+      const [entry] = accounts.splice(idx, 1)
+      accounts.unshift(entry)
+      await writeNeteaseAccounts(env, accounts)
+      await audit(env, 'netease.account_primary')
+    }
+    return json(request, { ok: true })
   }
   if (path === '/api/admin/netease/cookie' && request.method === 'POST') {
     const body = (await request.json().catch(() => null)) as { cookie?: string } | null
@@ -437,12 +497,12 @@ async function handleAdmin(request: Request, env: Env, path: string): Promise<Re
     if (!account) {
       return json(request, { error: 'cookie 无效或已过期，重新登录网易云后再复制' }, 400)
     }
-    await setConfigValue(env, 'netease:cookie', cookie)
+    await addNeteaseAccount(env, cookie, '')
     await audit(env, 'netease.login_cookie')
     return json(request, { account })
   }
   if (path === '/api/admin/netease/logout' && request.method === 'POST') {
-    await setConfigValue(env, 'netease:cookie', '')
+    await writeNeteaseAccounts(env, [])
     await audit(env, 'netease.logout')
     return json(request, { ok: true })
   }
@@ -552,10 +612,94 @@ async function handleAdmin(request: Request, env: Env, path: string): Promise<Re
 
 // ------------------------------------------------------------- netease
 
+// ------------------------------------------------- netease accounts
+
+/** One stored NetEase login. The site keeps a POOL of accounts
+ *  ('netease:accounts', a JSON array in site_config): song-URL
+ *  resolution tries them in order, so a track one account
+ *  cannot play (VIP tier, region, rate limit) falls through
+ *  to the next. The legacy single 'netease:cookie' key
+ *  migrates into the pool on first read and is kept in sync
+ *  with the primary account for the other readers (search,
+ *  playlist/album fetch). Cookies never leave the server. */
+interface NeteaseAccountEntry {
+  id: string
+  label: string
+  cookie: string
+  nickname: string
+  avatar: string
+  vipType: number
+  addedAt: number
+}
+
+function musicUOf(cookie: string): string {
+  return cookie.match(/(?:^|;\s*)MUSIC_U=([^;]+)/)?.[1] ?? ''
+}
+
+async function readNeteaseAccounts(env: Env): Promise<NeteaseAccountEntry[]> {
+  const raw = await getConfigValue(env, 'netease:accounts')
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw)
+      if (Array.isArray(parsed)) {
+        return parsed.filter(
+          (a): a is NeteaseAccountEntry => !!a && typeof a.cookie === 'string' && !!a.cookie,
+        )
+      }
+    } catch {
+      // fall through to the legacy key
+    }
+  }
+  const legacy = (await getConfigValue(env, 'netease:cookie')) || ''
+  if (!legacy) return []
+  const entry: NeteaseAccountEntry = {
+    id: 'legacy',
+    label: '账号 1',
+    cookie: legacy,
+    nickname: '',
+    avatar: '',
+    vipType: 0,
+    addedAt: Date.now(),
+  }
+  await writeNeteaseAccounts(env, [entry])
+  return [entry]
+}
+
+async function writeNeteaseAccounts(env: Env, accounts: NeteaseAccountEntry[]): Promise<void> {
+  await setConfigValue(env, 'netease:accounts', JSON.stringify(accounts))
+  await setConfigValue(env, 'netease:cookie', accounts[0]?.cookie ?? '')
+}
+
+/** Add a login to the pool, or refresh the entry that already
+ *  holds the same MUSIC_U. Returns the stored entry. */
+async function addNeteaseAccount(env: Env, cookie: string, label: string): Promise<NeteaseAccountEntry> {
+  const profile = await neteaseAccount(cookie)
+  const accounts = await readNeteaseAccounts(env)
+  const mu = musicUOf(cookie)
+  const existing = mu ? accounts.find((a) => musicUOf(a.cookie) === mu) : undefined
+  const entry: NeteaseAccountEntry = {
+    id: existing?.id ?? crypto.randomUUID(),
+    label: label || profile?.nickname || existing?.label || `账号 ${accounts.length + 1}`,
+    cookie,
+    nickname: profile?.nickname ?? existing?.nickname ?? '',
+    avatar: profile?.avatar ?? existing?.avatar ?? '',
+    vipType: profile?.vipType ?? existing?.vipType ?? 0,
+    addedAt: existing?.addedAt ?? Date.now(),
+  }
+  const next = existing ? accounts.map((a) => (a.id === entry.id ? entry : a)) : [...accounts, entry]
+  await writeNeteaseAccounts(env, next)
+  return entry
+}
+
+function publicNeteaseAccount(a: NeteaseAccountEntry, valid: boolean) {
+  return { id: a.id, label: a.label, nickname: a.nickname, avatar: a.avatar, vipType: a.vipType, valid }
+}
+
 async function handleNetease(request: Request, env: Env, path: string, url: URL): Promise<Response> {
   const config = await readPublicConfig(env)
   if (config.neteaseEnabled === 'false') return json(request, { error: 'netease disabled' }, 404)
-  const cookie = (await getConfigValue(env, 'netease:cookie')) || ''
+  const accounts = await readNeteaseAccounts(env)
+  const cookie = accounts[0]?.cookie ?? ''
   try {
     if (path === '/api/netease/search') {
       const keywords = url.searchParams.get('keywords') || ''
@@ -568,7 +712,25 @@ async function handleNetease(request: Request, env: Env, path: string, url: URL)
     if (path === '/api/netease/song-url') {
       const id = Number(url.searchParams.get('id') || 0)
       if (!id) return json(request, { error: 'id required' }, 400)
-      return json(request, { url: await neteaseSongUrl(id, cookie) })
+      // Multi-account failover: try each stored login in
+      // order, then anonymously — the first playable URL wins.
+      let songUrl: string | null = null
+      for (const a of accounts) {
+        try {
+          songUrl = await neteaseSongUrl(id, a.cookie)
+        } catch {
+          songUrl = null
+        }
+        if (songUrl) break
+      }
+      if (!songUrl) {
+        try {
+          songUrl = await neteaseSongUrl(id, '')
+        } catch {
+          songUrl = null
+        }
+      }
+      return json(request, { url: songUrl })
     }
     if (path === '/api/netease/lyric') {
       const id = Number(url.searchParams.get('id') || 0)
