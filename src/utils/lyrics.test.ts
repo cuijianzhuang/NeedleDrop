@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { activeLyricIndex, parseLyrics } from './lyrics'
+import { activeLyricIndex, parseLyrics, isCreditLine } from './lyrics'
 
 const LRC = `[ti:测试]
 [ar:某人]
@@ -46,5 +46,21 @@ describe('activeLyricIndex', () => {
     expect(activeLyricIndex(lines, 1)).toBe(0)
     expect(activeLyricIndex(lines, 6)).toBe(1)
     expect(activeLyricIndex(lines, 99)).toBe(3)
+  })
+})
+
+describe('credit lines', () => {
+  it('drops 作词/作曲 style credits from parsed lyrics', () => {
+    const lrc = '[00:00.00]作曲 : 张雨生\n[00:01.50]作词 : 张雨生\n[00:05.00]如果你要离开\n[00:09.00]我不愿再醒来'
+    const lines = parseLyrics(lrc)
+    expect(lines.map((l) => l.text)).toEqual(['如果你要离开', '我不愿再醒来'])
+  })
+
+  it('recognizes credit prefixes without eating real lines', () => {
+    expect(isCreditLine('编曲 : 某某')).toBe(true)
+    expect(isCreditLine('OP : Sony Music')).toBe(true)
+    expect(isCreditLine('Lyrics by : Jane')).toBe(true)
+    expect(isCreditLine('词不达意的时候')).toBe(false)
+    expect(isCreditLine('曲终人散')).toBe(false)
   })
 })
