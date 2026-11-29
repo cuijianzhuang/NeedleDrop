@@ -16,10 +16,16 @@
     </div>
 
     <!-- Now playing pill -->
-    <button v-if="playerStore.currentSong" class="now-playing-pill" @click="router.push('/playing')">
-      <span class="pill-disc" :class="{ spinning: playerStore.isPlaying }"></span>
+    <button
+      v-if="playerStore.currentSong"
+      class="now-playing-pill"
+      :title="`返回正在播放：${playerStore.currentSong.title}`"
+      @click="router.push('/playing')"
+    >
+      <span class="pill-disc" :class="{ spinning: playerStore.isPlaying }" aria-hidden="true">
+        <img :src="miniRecord" alt="" class="pill-disc-img" />
+      </span>
       <span class="pill-title">{{ playerStore.currentSong.title }}</span>
-      <span class="pill-state">{{ playerStore.isPlaying ? '▶' : '❚❚' }}</span>
     </button>
 
     <div v-if="libraryStore.isLoading" class="browse-message">Loading music library...</div>
@@ -68,6 +74,7 @@
 import { computed, onActivated, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import CoverFlow from '../components/CoverFlow.vue'
+import miniRecord from '../assets/mini-record.svg'
 import { useLibraryStore } from '../store/libraryStore'
 import { usePlayerStore } from '../store/playerStore'
 import { groupAlbumsByArtist, searchAlbums, type SearchHit } from '../utils/libraryView'
@@ -215,6 +222,9 @@ onMounted(async () => {
   background: rgba(255, 255, 255, 0.9);
   color: #111;
 }
+/* The reference's now-playing indicator, values copied from
+   its stylesheet: a grooved mini disc (spinning while playing)
+   and the song title — no state glyph, the disc says it. */
 .now-playing-pill {
   position: absolute;
   top: 16px;
@@ -222,38 +232,58 @@ onMounted(async () => {
   z-index: 30;
   display: flex;
   align-items: center;
-  gap: 8px;
-  max-width: min(320px, 60vw);
-  padding: 7px 14px 7px 9px;
+  gap: 9px;
+  min-width: 0;
+  max-width: min(360px, 40vw);
+  padding: 7px 12px 7px 8px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  background: rgba(20, 20, 20, 0.78);
-  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(20, 20, 20, 0.68);
+  color: #e8e8e8;
+  font-family: 'Noto Serif SC', serif;
+  font-size: 13px;
   backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   cursor: pointer;
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+.now-playing-pill:hover {
+  background: rgba(40, 40, 40, 0.86);
+  border-color: rgba(255, 255, 255, 0.26);
 }
 .pill-disc {
-  flex: none;
-  width: 18px;
-  height: 18px;
+  position: relative;
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.24);
   border-radius: 50%;
-  background: radial-gradient(circle, #ddd 0 22%, #222 24% 68%, #000 70%);
+  background:
+    radial-gradient(circle at center, transparent 0 18%, rgba(255, 255, 255, 0.08) 19% 21%, transparent 22% 38%, rgba(255, 255, 255, 0.06) 39% 41%, transparent 42%),
+    #080808;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+}
+.pill-disc-img {
+  width: 25px;
+  height: 25px;
+  object-fit: contain;
 }
 .pill-disc.spinning {
-  animation: pill-spin 2.4s linear infinite;
+  animation: pill-spin 3s linear infinite;
 }
 @keyframes pill-spin {
   to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pill-disc.spinning { animation: none; }
 }
 .pill-title {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 0.85rem;
-}
-.pill-state {
-  font-size: 0.7rem;
-  color: rgba(255, 255, 255, 0.7);
 }
 .browse-message {
   margin: auto;
