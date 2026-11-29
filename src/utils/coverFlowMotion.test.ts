@@ -1,78 +1,60 @@
 import { describe, expect, it } from 'vitest'
-import {
-  approach,
-  clampPosition,
-  momentumTarget,
-  opacityForOffset,
-  rotationForOffset,
-  wheelToTarget,
-} from './coverFlowMotion'
+import { clampIndex, transformForOffset, wheelSteps } from './coverFlowMotion'
 
-describe('clampPosition', () => {
+describe('clampIndex', () => {
   it('clamps into the album range', () => {
-    expect(clampPosition(-2, 10)).toBe(0)
-    expect(clampPosition(99, 10)).toBe(9)
-    expect(clampPosition(3.5, 10)).toBe(3.5)
-    expect(clampPosition(3, 0)).toBe(0)
+    expect(clampIndex(-2, 10)).toBe(0)
+    expect(clampIndex(99, 10)).toBe(9)
+    expect(clampIndex(3, 10)).toBe(3)
+    expect(clampIndex(3, 0)).toBe(0)
   })
 })
 
-describe('wheelToTarget', () => {
-  it('moves a fraction of an album per wheel burst', () => {
-    expect(wheelToTarget(0, 150, 0, 10)).toBeCloseTo(1)
-    expect(wheelToTarget(2, -75, 0, 10)).toBeCloseTo(1.5)
+describe('transformForOffset (reference geometry, halfWidth 600)', () => {
+  it('centers the focused cover at translateZ(50px)', () => {
+    const s = transformForOffset(0, 600, false)
+    expect(s.transform).toBe(
+      'translateX(460px) translateY(0px) translateZ(50px) rotateY(0deg) scale(1)',
+    )
+    expect(s.zIndex).toBe(20)
   })
 
-  it('normalizes line-mode deltas (Firefox)', () => {
-    expect(wheelToTarget(0, 3, 1, 10)).toBeCloseTo((3 * 33) / 150)
+  it('angles side covers 65° at scale 0.85, first one 180px out', () => {
+    const right = transformForOffset(1, 600, false)
+    expect(right.transform).toBe(
+      'translateX(640px) translateY(21px) translateZ(-20px) rotateY(-65deg) scale(0.85)',
+    )
+    expect(right.zIndex).toBe(9)
+    const left = transformForOffset(-1, 600, false)
+    expect(left.transform).toContain('translateX(280px)')
+    expect(left.transform).toContain('rotateY(65deg)')
   })
 
-  it('clamps at both ends', () => {
-    expect(wheelToTarget(9, 500, 0, 10)).toBe(9)
-    expect(wheelToTarget(0, -500, 0, 10)).toBe(0)
-  })
-})
-
-describe('momentumTarget', () => {
-  it('projects the flick and snaps to the nearest album', () => {
-    expect(momentumTarget(2.1, 0, 10)).toBe(2)
-    expect(momentumTarget(2.1, 0.01, 10)).toBe(4) // 2.1 + 1.6 -> 3.7 -> 4
-    expect(momentumTarget(2.1, -0.01, 10)).toBe(1) // 2.1 - 1.6 -> 0.5 -> 1 (rounds to 1? 0.5 rounds up)
+  it('steps further side covers by 100px', () => {
+    expect(transformForOffset(2, 600, false).transform).toContain('translateX(740px)')
+    expect(transformForOffset(-3, 600, false).transform).toContain('translateX(80px)')
   })
 
-  it('clamps the projection', () => {
-    expect(momentumTarget(8, 0.05, 10)).toBe(9)
-    expect(momentumTarget(1, -0.05, 10)).toBe(0)
+  it('lifts and brightens the hovered cover', () => {
+    const center = transformForOffset(0, 600, true)
+    expect(center.transform).toContain('translateY(-20px)')
+    expect(center.filter).toBe('brightness(1.05)')
+    const side = transformForOffset(1, 600, true)
+    expect(side.transform).toContain('translateY(1px)')
   })
-})
 
-describe('approach', () => {
-  it('moves towards the target and lands exactly when close', () => {
-    const next = approach(0, 5, 16)
-    expect(next).toBeGreaterThan(0)
-    expect(next).toBeLessThan(5)
-    expect(approach(4.9999, 5, 16)).toBe(5)
-    expect(approach(5, 5, 16)).toBe(5)
-  })
-})
-
-describe('rotationForOffset', () => {
-  it('turns progressively near the center, fully angled outside', () => {
-    expect(rotationForOffset(0)).toBe(0)
-    expect(rotationForOffset(0.5)).toBeCloseTo(-27)
-    expect(rotationForOffset(-0.5)).toBeCloseTo(27)
-    expect(rotationForOffset(1)).toBe(-54)
-    expect(rotationForOffset(4)).toBe(-54)
-    expect(rotationForOffset(-4)).toBe(54)
+  it('hides covers beyond ±5', () => {
+    expect(transformForOffset(6, 600, false).visibility).toBe('hidden')
+    expect(transformForOffset(-6, 600, false).visibility).toBe('hidden')
+    expect(transformForOffset(5, 600, false).visibility).toBeUndefined()
   })
 })
 
-describe('opacityForOffset', () => {
-  it('is opaque inside the window and fades at the edge', () => {
-    expect(opacityForOffset(0)).toBe(1)
-    expect(opacityForOffset(4)).toBe(1)
-    expect(opacityForOffset(4.5)).toBeCloseTo(0.5)
-    expect(opacityForOffset(5)).toBe(0)
-    expect(opacityForOffset(-6)).toBe(0)
+describe('wheelSteps', () => {
+  it('steps once per 50 accumulated pixels and resets', () => {
+    expect(wheelSteps(0, 30)).toEqual({ steps: 0, rest: 30 })
+    expect(wheelSteps(30, 25)).toEqual({ steps: 1, rest: 0 })
+    expect(wheelSteps(0, -60)).toEqual({ steps: -1, rest: 0 })
+    expect(wheelSteps(-20, -20)).toEqual({ steps: 0, rest: -40 })
   })
 })

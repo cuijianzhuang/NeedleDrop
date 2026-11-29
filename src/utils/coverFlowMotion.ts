@@ -1,61 +1,81 @@
-/** Continuous-motion model for the Cover Flow (the geometry — 54°
- *  side angle, 59% step, Z recession — lives in CoverFlow.vue; this
- *  module is only about how the float position moves). */
+/** Discrete Cover Flow model, matching the reference player this
+ *  project replicates: an integer center index, fixed 280px covers,
+ *  and CSS transitions doing the animation. The geometry constants
+ *  and the transform formula are the reference's own. */
 
-/** Wheel pixels that move the flow by one album. */
-export const WHEEL_PX_PER_ALBUM = 150
+export const COVER_SIZE = 280
+/** Center-to-center distance between neighbouring side covers. */
+export const COVER_STEP = 100
+/** Center-to-center distance from the center cover to the first
+ *  side cover. */
+export const COVER_FIRST_OFFSET = 180
+export const SIDE_ANGLE = 65
+export const SIDE_Z = -20
+export const CENTER_Z = 50
+export const SIDE_SCALE = 0.85
+/** Items beyond this offset are visibility:hidden. */
+export const VISIBLE_RANGE = 5
+/** Images only render within this offset (loading window). */
+export const RENDER_RANGE = 6
+/** Wheel pixels accumulated before stepping one album. */
+export const WHEEL_STEP_PX = 50
+/** Hover lift in pixels (also brightens the cover). */
+export const HOVER_LIFT = -20
 
-/** Drag pixels that move the flow by one album (matches the visual
- *  step: covers sit 59% of their ~330px width apart). */
-export const DRAG_PX_PER_ALBUM = 195
-
-export function clampPosition(value: number, albumCount: number): number {
+export function clampIndex(index: number, albumCount: number): number {
   if (albumCount <= 0) return 0
-  return Math.max(0, Math.min(albumCount - 1, value))
+  return Math.max(0, Math.min(albumCount - 1, Math.round(index)))
 }
 
-/** Accumulate a wheel delta into a target position. deltaMode 1 is
- *  lines (Firefox), 2 is pages — normalize both to pixels first. */
-export function wheelToTarget(
-  target: number,
-  delta: number,
-  deltaMode: number,
-  albumCount: number,
-): number {
-  const px = deltaMode === 1 ? delta * 33 : deltaMode === 2 ? delta * 400 : delta
-  return clampPosition(target + px / WHEEL_PX_PER_ALBUM, albumCount)
-}
+/** The reference transform for the item at `offset` from the center
+ *  (negative = left). `halfWidth` is half the stage width; the
+ *  translateX positions the item's left edge. */
+/** Round to 2dp so float noise (280 * 0.15 / 2 = 20.999…) never
+ *  leaks into the transform string. */
+const px = (n: number) => Math.round(n * 100) / 100
 
-/** Where a flick lands: project the release velocity ahead a short
- *  horizon, then snap to the nearest album. */
-export function momentumTarget(
-  position: number,
-  velocityPerMs: number,
-  albumCount: number,
-): number {
-  const projected = position + velocityPerMs * 160
-  return clampPosition(Math.round(projected), albumCount)
-}
-
-/** Exponential approach for one animation frame; lands exactly when
- *  close enough that further movement is invisible. */
-export function approach(current: number, target: number, dtMs: number): number {
-  const next = current + (target - current) * (1 - Math.exp(-dtMs / 85))
-  return Math.abs(target - next) < 0.0015 ? target : next
-}
-
-/** Side-cover rotation for a fractional offset: covers turn
- *  progressively towards the viewer as they approach the center and
- *  are fully angled (54°) from |offset| ≥ 1 outwards. */
-export function rotationForOffset(offset: number): number {
-  const clamped = Math.max(-1, Math.min(1, offset))
-  return -54 * clamped + 0 // +0 normalizes -0 at the center
-}
-
-/** Opacity for a fractional offset: fully visible to |offset| 4,
- *  fading out by 5 (the render window edge). */
-export function opacityForOffset(offset: number): number {
+export function transformForOffset(
+  offset: number,
+  halfWidth: number,
+  hovered: boolean,
+): { transform: string; zIndex: number; filter: string; visibility?: 'hidden' } {
   const abs = Math.abs(offset)
-  if (abs <= 4) return 1
-  return Math.max(0, 5 - abs)
+  const lift = hovered ? HOVER_LIFT : 0
+  const filter = hovered ? 'brightness(1.05)' : 'none'
+  if (abs > VISIBLE_RANGE) return { transform: '', zIndex: 0, filter, visibility: 'hidden' }
+  if (offset === 0) {
+    return {
+      transform: `translateX(${px(halfWidth - COVER_SIZE / 2)}px) translateY(${px(lift)}px) translateZ(${CENTER_Z}px) rotateY(0deg) scale(1)`,
+      zIndex: 20,
+      filter,
+    }
+  }
+  const angle = offset < 0 ? SIDE_ANGLE : -SIDE_ANGLE
+  // A scaled side cover's box shrinks around its center; the
+  // reference nudges it down by half the lost height so the row
+  // of covers shares one baseline.
+  const baselineNudge = (COVER_SIZE * (1 - SIDE_SCALE)) / 2
+  const centerDistance =
+    offset < 0
+      ? -COVER_FIRST_OFFSET + (offset + 1) * COVER_STEP
+      : COVER_FIRST_OFFSET + (offset - 1) * COVER_STEP
+  const x = halfWidth - COVER_SIZE / 2 + centerDistance
+  return {
+    transform: `translateX(${px(x)}px) translateY(${px(lift + baselineNudge)}px) translateZ(${SIDE_Z}px) rotateY(${angle}deg) scale(${SIDE_SCALE})`,
+    zIndex: 10 - abs,
+    filter,
+  }
+}
+
+/** Accumulate a wheel delta (dominant axis, already extracted);
+ *  returns how many steps to move (usually -1, 0 or 1) and the
+ *  leftover accumulator for the next event. */
+export function wheelSteps(
+  accumulated: number,
+  delta: number,
+): { steps: number; rest: number } {
+  const total = accumulated + delta
+  if (total >= WHEEL_STEP_PX) return { steps: 1, rest: 0 }
+  if (total <= -WHEEL_STEP_PX) return { steps: -1, rest: 0 }
+  return { steps: 0, rest: total }
 }
