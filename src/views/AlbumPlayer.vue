@@ -376,6 +376,24 @@ watch(isPlaying, (newIsPlaying) => {
 });
 
 // Watch for changes in the volume from the store
+// --- Volume control (vinyl skin) --------------------------------
+const volumePct = computed(() => Math.round(playerStore.volume * 100));
+const volumeSliderStyle = computed(() => ({
+  background: `linear-gradient(90deg, #e52d27 ${volumePct.value}%, rgba(255, 255, 255, 0.18) ${volumePct.value}%)`,
+}));
+let volumeBeforeMute = 0.8;
+function onVolumeInput(event: Event) {
+  playerStore.setVolume(Number((event.target as HTMLInputElement).value) / 100);
+}
+function toggleMute() {
+  if (playerStore.volume > 0) {
+    volumeBeforeMute = playerStore.volume;
+    playerStore.setVolume(0);
+  } else {
+    playerStore.setVolume(volumeBeforeMute || 0.8);
+  }
+}
+
 watch(() => playerStore.volume, (newVolume) => {
     if (audioRef.value) {
         console.log(`[AlbumPlayer] watch volume: Setting audio volume to ${newVolume}`);
@@ -760,6 +778,35 @@ onUnmounted(() => {
             :title="'播放模式：' + PLAY_MODE_LABELS[playerStore.playMode]">
             {{ PLAY_MODE_LABELS[playerStore.playMode] }}
           </button>
+
+          <!-- Volume: mute toggle + slider. Writes playerStore.volume,
+               the same store the iPod wheel drives; AlbumPlayer's
+               watcher applies it to the audio element. -->
+          <div class="volume-control">
+            <button class="volume-icon" @click="toggleMute" :title="playerStore.volume === 0 ? '取消静音' : '静音'" aria-label="静音切换">
+              <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+                <path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" />
+                <path v-if="playerStore.volume === 0" d="M16 9l6 6M22 9l-6 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none" />
+                <path v-else-if="playerStore.volume < 0.5" d="M16.5 8.5a5 5 0 0 1 0 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none" />
+                <template v-else>
+                  <path d="M16.5 8.5a5 5 0 0 1 0 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none" />
+                  <path d="M19 6a8.5 8.5 0 0 1 0 12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none" />
+                </template>
+              </svg>
+            </button>
+            <input
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              :value="volumePct"
+              :style="volumeSliderStyle"
+              @input="onVolumeInput"
+              class="volume-slider"
+              aria-label="音量"
+            />
+            <span class="volume-pct">{{ volumePct }}%</span>
+          </div>
         </div>
       </div>
     </div>
@@ -1188,6 +1235,56 @@ onUnmounted(() => {
 }
 
 /* Play mode toggle */
+.volume-control {
+  align-self: flex-end;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0 6px;
+  padding: 7px 13px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.35);
+  color: #eee;
+}
+.volume-icon {
+  display: flex;
+  align-items: center;
+  background: none;
+  border: none;
+  color: #eee;
+  cursor: pointer;
+  padding: 2px;
+}
+.volume-icon:hover { color: #fff; }
+.volume-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 110px;
+  height: 4px;
+  border-radius: 999px;
+  outline: none;
+  cursor: pointer;
+}
+.volume-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #f2ede6;
+  border: 1px solid rgba(0, 0, 0, 0.4);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+.volume-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #f2ede6;
+  border: 1px solid rgba(0, 0, 0, 0.4);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+.volume-pct { font-size: 0.75rem; color: #cfc9c0; min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
+
 .play-mode-button {
   align-self: flex-end;
   margin: 0 6px;

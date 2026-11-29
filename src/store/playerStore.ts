@@ -49,7 +49,15 @@ export const usePlayerStore = defineStore('player', {
     isPlaying: false,
     currentTime: 0,
     duration: 0,
-    volume: 0.8, // Default volume
+    volume: (() => {
+      // Persisted across visits; 0.8 until the listener changes it.
+      try {
+        const raw = localStorage.getItem('needledrop:volume')
+        const saved = raw === null ? NaN : Number(raw)
+        if (Number.isFinite(saved) && saved >= 0 && saved <= 1) return saved
+      } catch { /* storage unavailable */ }
+      return 0.8
+    })(),
     playMode: readPlayMode(),
   }),
 
@@ -213,10 +221,10 @@ export const usePlayerStore = defineStore('player', {
 
     // Action to set the volume
     setVolume(volume: number) {
-      // Clamp volume between 0 and 1
+      // Clamp volume between 0 and 1. AlbumPlayer watches this and
+      // applies it to the audio element.
       this.volume = Math.max(0, Math.min(1, volume));
-      console.log(`[PlayerStore] Set volume action to: ${this.volume}`);
-      // TODO: Interact with the audio element to set volume
+      try { localStorage.setItem('needledrop:volume', String(this.volume)) } catch { /* ignore */ }
     },
 
     // Action to clear the player state (e.g., when leaving the player view)
