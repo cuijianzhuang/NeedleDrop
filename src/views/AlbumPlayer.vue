@@ -121,6 +121,30 @@ const scratchSoundRef = ref<HTMLAudioElement | null>(null);
 
 // Import the needle scratch sound effect file
 import scratchSound from '@/assets/scratch.m4a';
+import { neteaseApi } from '../services/neteaseService';
+
+// NetEase tracks carry a `netease:<songId>` ref instead of a URL; the
+// playable URL is signed and short-lived, so resolve it at the moment
+// the track becomes current. Guarded by re-checking the store's
+// current song after the await, so a slow lookup for a skipped track
+// never overwrites the new track's source.
+async function resolvePlayableSrc(src: string): Promise<string> {
+  if (!src.startsWith('netease:')) return src
+  try {
+    const url = await neteaseApi.songUrl(Number(src.slice('netease:'.length)))
+    if (url) {
+      unavailableStreak = 0
+      return url
+    }
+  } catch (error) {
+    console.error('[AlbumPlayer] NetEase URL resolution failed:', error)
+  }
+  return ''
+}
+
+// Consecutive unavailable tracks; if a whole album is unplayable
+// (e.g. all VIP with no login) stop instead of skipping forever.
+let unavailableStreak = 0
 
 // One-shot restore/anchor state for the current route
 const appliedRouteKey = ref('');
@@ -212,10 +236,29 @@ watch(() => playerStore.currentTrackIndex, () => playerStore.saveLastPlayed());
 // --- Sync Audio Element with Store State ---
 
 // Watch for changes in the current song from the store
-watch(() => playerStore.currentSong, (newSong) => {
+watch(() => playerStore.currentSong, async (newSong) => {
   if (audioRef.value && newSong?.src) {
-    console.log(`[AlbumPlayer] watch currentSong: Setting audio src to ${newSong.src}`);
-    const newSrcUrl = new URL(newSong.src, window.location.origin).toString();
+    const playableSrc = await resolvePlayableSrc(newSong.src)
+    if (!playableSrc) {
+      // Unavailable (VIP without login, removed, or lookup failed):
+      // skip forward instead of sitting on a dead source — unless the
+      // whole album is unavailable, in which case stop.
+      console.warn('[AlbumPlayer] Track unavailable, skipping:', newSong.src)
+      unavailableStreak++
+      const trackCount = playerStore.currentAlbum?.songs.length ?? 0
+      if (playerStore.currentSong?.src === newSong.src) {
+        if (trackCount > 0 && unavailableStreak >= trackCount) {
+          unavailableStreak = 0
+          playerStore.pause()
+        } else {
+          playerStore.nextTrack()
+        }
+      }
+      return
+    }
+    if (playerStore.currentSong?.src !== newSong.src) return // superseded while resolving
+    console.log(`[AlbumPlayer] watch currentSong: Setting audio src to ${playableSrc}`);
+    const newSrcUrl = new URL(playableSrc, window.location.origin).toString();
     if (!audioRef.value.src || audioRef.value.src !== newSrcUrl) {
         // Check if the track has changed
         if (previousTrackIndex.value !== currentTrackIndex.value) {
@@ -224,9 +267,9 @@ watch(() => playerStore.currentSong, (newSong) => {
           // Don't reset hasStartedPlaying on track change, to keep the tone arm from jumping back to the start
         }
         
-        audioRef.value.src = newSong.src;
+        audioRef.value.src = playableSrc;
         audioRef.value.load(); // Important: load the new source
-        console.log('[AlbumPlayer] Audio source loaded:', newSong.src);
+        console.log('[AlbumPlayer] Audio source loaded:', playableSrc);
         
         // Delay playback slightly to ensure the audio has loaded
         if (playerStore.isPlaying) {
@@ -257,7 +300,7 @@ watch(isPlaying, (newIsPlaying) => {
       console.log('[AlbumPlayer] watch isPlaying: Calling audio.play()');
       
       // Ensure the audio source is set
-      if (playerStore.currentSong?.src && (!audioRef.value.src || audioRef.value.src === '')) {
+      if (playerStore.currentSong?.src && !playerStore.currentSong.src.startsWith('netease:') && (!audioRef.value.src || audioRef.value.src === '')) {
         console.log('[AlbumPlayer] Setting missing audio src before playing');
         audioRef.value.src = playerStore.currentSong.src;
         audioRef.value.load();

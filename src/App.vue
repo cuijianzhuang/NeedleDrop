@@ -37,6 +37,7 @@
       <p class="text-sm footer-item">🌸 & ☕</p>
       <p class="text-sm footer-item">|</p>
       <p class="text-sm footer-item"><router-link to="/about" class="github-link">about</router-link></p>
+      <p v-if="siteStore.config.neteaseEnabled" class="text-sm footer-item"><router-link to="/netease" class="github-link">网易云</router-link></p>
     </div>
   </div>
 </template>

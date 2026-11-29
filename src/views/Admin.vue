@@ -3,8 +3,17 @@
 // library (albums + tracks in D1), site config, publish & rollback.
 // Auth is password-only (the owner dropped the TOTP second factor);
 // the Worker keeps a per-IP login rate limit.
-import { computed, onMounted, ref } from 'vue'
-import { adminApi, type AuditEntry, type Draft, type DraftAlbum, type PublishVersion } from '../services/adminApi'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import QRCode from 'qrcode'
+import {
+  adminApi,
+  type AuditEntry,
+  type Draft,
+  type DraftAlbum,
+  type NeteaseAccount,
+  type PublishVersion,
+} from '../services/adminApi'
+import { neteaseApi, parseNeteaseLink, type NeteaseCollection } from '../services/neteaseService'
 import { getSiteConfig, resolveMediaUrl } from '../config/site'
 
 type Phase = 'loading' | 'unconfigured' | 'setup' | 'login' | 'ready'
@@ -42,6 +51,7 @@ const CONFIG_FIELDS: { key: string; label: string; hint?: string }[] = [
   { key: 'mediaBaseUrl', label: '媒体基址', hint: '封面与音频的根地址，如 /records 或 R2 公开域名' },
   { key: 'playerSkin', label: '播放器皮肤', hint: 'vinyl 或 ipod（手机端始终 iPod）' },
   { key: 'wheelColor', label: 'iPod 滚轮色', hint: '如 #e52d27' },
+  { key: 'neteaseEnabled', label: '网易云对接', hint: 'true 开启 / false 关闭（搜索页与导入）' },
   { key: 'statsApiUrl', label: '统计接口地址' },
   { key: 'umamiSrc', label: 'Umami 脚本地址' },
   { key: 'umamiWebsiteId', label: 'Umami 站点 ID' },
@@ -94,6 +104,7 @@ async function loadAll() {
   if (v) versions.value = v.versions
   const a = await run(() => adminApi.audit())
   if (a) auditEntries.value = a.entries
+  void loadNeAccount()
 }
 
 async function doSetup() {
@@ -204,6 +215,112 @@ async function doRollback(version: PublishVersion) {
   if (result) await loadAll()
 }
 
+// ------------------------------------------------------------- netease
+const neAccount = ref<NeteaseAccount | null>(null)
+const neQrImg = ref('')
+const neQrHint = ref('')
+let neQrTimer: ReturnType<typeof setInterval> | null = null
+
+function stopQrPoll() {
+  if (neQrTimer) clearInterval(neQrTimer)
+  neQrTimer = null
+}
+
+async function loadNeAccount() {
+  const data = await adminApi.neteaseAccount().catch(() => null)
+  neAccount.value = data?.account ?? null
+}
+
+async function startQrLogin() {
+  stopQrPoll()
+  neQrHint.value = '正在生成二维码…'
+  const data = await run(() => adminApi.neteaseQrKey())
+  if (!data) return
+  neQrImg.value = await QRCode.toDataURL(data.qrUrl, { width: 216, margin: 1 })
+  neQrHint.value = '用网易云音乐 App 扫码登录（VIP 账号即享 VIP 播放）'
+  neQrTimer = setInterval(async () => {
+    const result = await adminApi.neteaseQrCheck(data.key).catch(() => null)
+    if (!result) return
+    if (result.status === 802) {
+      neQrHint.value = '已扫码，请在手机上确认登录'
+    } else if (result.status === 803) {
+      stopQrPoll()
+      neQrImg.value = ''
+      neQrHint.value = ''
+      neAccount.value = result.account ?? null
+      notice.value = '网易云登录成功'
+    } else if (result.status === 800) {
+      stopQrPoll()
+      neQrHint.value = '二维码已过期，点上方按钮重新生成'
+    }
+  }, 2500)
+}
+
+async function doNeLogout() {
+  stopQrPoll()
+  neQrImg.value = ''
+  await run(() => adminApi.neteaseLogout(), '已退出网易云')
+  neAccount.value = null
+}
+
+const neLink = ref('')
+const neKind = ref<'playlist' | 'album'>('playlist')
+const nePreview = ref<NeteaseCollection | null>(null)
+const neBusy = ref(false)
+
+async function fetchNePreview() {
+  const parsed = parseNeteaseLink(neLink.value, neKind.value)
+  if (!parsed) {
+    error.value = '没认出这个链接，粘贴网易云的歌单/专辑链接或 ID'
+    return
+  }
+  neBusy.value = true
+  try {
+    nePreview.value =
+      parsed.kind === 'album' ? await neteaseApi.album(parsed.id) : await neteaseApi.playlist(parsed.id)
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    neBusy.value = false
+  }
+}
+
+async function importNePreview() {
+  const c = nePreview.value
+  if (!c || !draft.value) return
+  const albumId = `netease-${c.kind}-${c.id}`
+  if (draft.value.albums.some((a) => a.id === albumId)) {
+    notice.value = '这张已经在草稿里了'
+    return
+  }
+  const album: DraftAlbum = {
+    id: albumId,
+    artist: c.artist,
+    title: c.name,
+    year: c.year,
+    genre: '',
+    folder: '',
+    cover_key: c.cover,
+    sort: draft.value.albums.length,
+    tracks: c.songs.map((s) => ({
+      id: `${albumId}-t${s.id}`,
+      album_id: albumId,
+      title: s.name,
+      file_key: `netease:${s.id}`,
+      track_no: 0,
+      duration: s.duration || null,
+    })),
+  }
+  album.tracks.forEach((track, i) => (track.track_no = i + 1))
+  draft.value.albums.push(album)
+  selectedId.value = albumId
+  nePreview.value = null
+  neLink.value = ''
+  await run(() => adminApi.saveAlbum(album), `已导入「${c.name}」为草稿专辑，发布后前台可播`)
+}
+
+onBeforeUnmount(stopQrPoll)
+
 onMounted(() => {
   document.title = '后台 · NeedleDrop'
   const meta = document.createElement('meta')
@@ -265,6 +382,28 @@ onMounted(() => {
 
       <p v-if="error" class="banner error">{{ error }}</p>
       <p v-if="notice" class="banner notice">{{ notice }}</p>
+
+      <!-- NetEase import -->
+      <div v-if="tab === 'library'" class="card ne-import">
+        <h3 class="ne-title">从网易云导入</h3>
+        <div class="row">
+          <input v-model="neLink" class="grow" placeholder="粘贴歌单 / 专辑链接或 ID" />
+          <select v-model="neKind">
+            <option value="playlist">歌单</option>
+            <option value="album">专辑</option>
+          </select>
+          <button :disabled="neBusy" @click="fetchNePreview">获取</button>
+        </div>
+        <div v-if="nePreview" class="ne-preview">
+          <img v-if="nePreview.cover" :src="nePreview.cover" alt="" />
+          <div class="ne-preview-meta">
+            <strong>{{ nePreview.name }}</strong>
+            <span>{{ nePreview.artist }} · {{ nePreview.songs.length }} 首</span>
+            <span class="hint">曲目将以网易云在线源存入草稿，发布后前台直接播放（VIP 曲目需到站点配置页扫码登录）。</span>
+          </div>
+          <button class="primary" @click="importNePreview">导入为草稿专辑</button>
+        </div>
+      </div>
 
       <!-- Library tab -->
       <div v-if="tab === 'library'" class="admin-library">
@@ -350,6 +489,28 @@ onMounted(() => {
         <div class="admin-actions">
           <span class="spacer"></span>
           <button class="primary" :disabled="busy" @click="saveConfig">保存配置</button>
+        </div>
+      </div>
+
+      <!-- NetEase account (QR login for VIP playback) -->
+      <div v-if="tab === 'config'" class="card ne-account">
+        <h3 class="ne-title">网易云账号</h3>
+        <div v-if="neAccount" class="row">
+          <img v-if="neAccount.avatar" :src="neAccount.avatar" alt="" class="ne-avatar" />
+          <span>{{ neAccount.nickname }}<span v-if="neAccount.vipType" class="ne-vip">VIP</span></span>
+          <span class="spacer"></span>
+          <button @click="doNeLogout">退出登录</button>
+        </div>
+        <div v-else>
+          <div class="row">
+            <span class="hint">未登录：VIP 曲目无法播放。扫码登录后，全站播放都走这个账号的 VIP 权益（会话只存服务器，不下发浏览器）。</span>
+            <span class="spacer"></span>
+            <button class="primary" @click="startQrLogin">扫码登录</button>
+          </div>
+          <div v-if="neQrImg" class="ne-qr">
+            <img :src="neQrImg" alt="网易云登录二维码" />
+          </div>
+          <p v-if="neQrHint" class="hint">{{ neQrHint }}</p>
         </div>
       </div>
 
@@ -540,6 +701,16 @@ button.block { width: 100%; }
 .editor-head { display: flex; gap: 14px; align-items: center; margin-bottom: 18px; }
 .editor-cover { width: 56px; height: 56px; object-fit: cover; border-radius: 10px; box-shadow: 0 8px 18px rgba(0, 0, 0, 0.45); }
 .editor-head h3 { font-size: 17px; font-weight: 700; }
+.ne-import { margin-bottom: 14px; }
+.ne-title { margin: 0 0 10px; font-size: 15px; }
+.ne-preview { display: flex; gap: 12px; align-items: center; margin-top: 12px; }
+.ne-preview img { width: 56px; height: 56px; border-radius: 8px; object-fit: cover; }
+.ne-preview-meta { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ne-account { margin-top: 14px; }
+.ne-avatar { width: 34px; height: 34px; border-radius: 50%; }
+.ne-vip { margin-left: 8px; background: #e52d27; color: #fff; font-size: 11px; font-weight: 700; border-radius: 4px; padding: 1px 6px; }
+.ne-qr { margin-top: 12px; }
+.ne-qr img { width: 216px; height: 216px; border-radius: 12px; }
 .admin-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
 .admin-fields .wide { grid-column: 1 / -1; }
 label.upload {
@@ -563,7 +734,17 @@ label.upload:hover { background: #2b2b33; }
 @media (max-width: 760px) {
   .admin-library { flex-direction: column; }
   .admin-albums { width: 100%; box-sizing: border-box; }
-  .admin-fields { grid-template-columns: 1fr; }
+  .ne-import { margin-bottom: 14px; }
+.ne-title { margin: 0 0 10px; font-size: 15px; }
+.ne-preview { display: flex; gap: 12px; align-items: center; margin-top: 12px; }
+.ne-preview img { width: 56px; height: 56px; border-radius: 8px; object-fit: cover; }
+.ne-preview-meta { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ne-account { margin-top: 14px; }
+.ne-avatar { width: 34px; height: 34px; border-radius: 50%; }
+.ne-vip { margin-left: 8px; background: #e52d27; color: #fff; font-size: 11px; font-weight: 700; border-radius: 4px; padding: 1px 6px; }
+.ne-qr { margin-top: 12px; }
+.ne-qr img { width: 216px; height: 216px; border-radius: 12px; }
+.admin-fields { grid-template-columns: 1fr; }
   .admin-head { justify-content: center; }
 }
 </style>
