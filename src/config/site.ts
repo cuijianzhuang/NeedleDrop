@@ -158,3 +158,13 @@ export function applyUmami(config: SiteConfig): void {
   script.dataset.vinylUmami = ''
   document.head.appendChild(script)
 }
+
+/** Effective player skin: mobile viewports always get the iPod skin
+ *  (the touch-native player); larger screens follow the configured
+ *  skin. A config of 'ipod' therefore shows iPod everywhere. */
+export function resolvePlayerSkin(
+  configured: SiteConfig['playerSkin'],
+  isMobileViewport: boolean,
+): SiteConfig['playerSkin'] {
+  return configured === 'ipod' || isMobileViewport ? 'ipod' : 'vinyl'
+}

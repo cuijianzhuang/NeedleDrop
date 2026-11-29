@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { loadSiteConfig, mergeSiteConfig, resolveMediaUrl, SITE_DEFAULTS } from './site'
+import { loadSiteConfig, mergeSiteConfig, resolveMediaUrl, resolvePlayerSkin, SITE_DEFAULTS } from './site'
 
 describe('mergeSiteConfig', () => {
   it('falls back to neutral defaults when nothing is configured', () => {
@@ -88,5 +88,17 @@ describe('resolveMediaUrl', () => {
 
   it('leaves plain relative paths unchanged', () => {
     expect(resolveMediaUrl('./local/cover.jpg', 'https://media.example.com')).toBe('./local/cover.jpg')
+  })
+})
+
+describe('resolvePlayerSkin', () => {
+  it('mobile always gets the iPod skin', () => {
+    expect(resolvePlayerSkin('vinyl', true)).toBe('ipod')
+    expect(resolvePlayerSkin('ipod', true)).toBe('ipod')
+  })
+
+  it('desktop follows the configured skin', () => {
+    expect(resolvePlayerSkin('vinyl', false)).toBe('vinyl')
+    expect(resolvePlayerSkin('ipod', false)).toBe('ipod')
   })
 })
