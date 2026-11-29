@@ -341,6 +341,19 @@ import { activeLyricIndex, parseLyrics, type LyricLine } from '../utils/lyrics';
 // --- Lyrics (NetEase tracks) ---
 // Lyric lines live in playerStore so the iPod skin can show them too.
 const lyricsOpen = ref(false);
+const tracksOpen = ref(false);
+const tracksPanel = ref<HTMLElement | null>(null);
+function scrollActiveTrack() {
+  requestAnimationFrame(() => {
+    tracksPanel.value?.querySelector('.track-row.active')?.scrollIntoView({ block: 'center' });
+  });
+}
+watch(tracksOpen, (open) => { if (open) scrollActiveTrack(); });
+watch(() => playerStore.currentTrackIndex, () => { if (tracksOpen.value) scrollActiveTrack(); });
+function pickTrack(index: number) {
+  playerStore.selectTrack(index);
+  playerStore.play();
+}
 const lyricCache = new Map<string, LyricLine[]>();
 async function loadLyricsForSong(song: Song | null) {
   const src = song?.src ?? '';
@@ -1012,7 +1025,7 @@ onUnmounted(() => {
           </button>
 
           <!-- Track info container -->
-          <div class="info-container">
+          <div class="info-container" title="选择曲目" @click="tracksOpen = true">
             <!-- Outer frame SVG -->
             <img :src="infoOuterSvg" class="info-frame" width="160" height="70" alt="Info Frame">
             
@@ -1105,13 +1118,20 @@ onUnmounted(() => {
   <!-- The audio elements are rendered by App.vue (session-level);
        this view borrows them via utils/audioElements. -->
 
-  <!-- Lyrics: toggle + synced panel (NetEase tracks only) -->
-  <button
-    v-if="playerStore.lyricLines.length && !isIpodSkin"
-    class="lyrics-toggle"
-    :class="{ active: lyricsOpen }"
-    @click="lyricsOpen = !lyricsOpen"
-  >歌词</button>
+  <!-- Track list + lyrics: deck-style toggles, bottom right -->
+  <div v-if="!isIpodSkin" class="player-toggles">
+    <button
+      class="lyrics-toggle"
+      :class="{ active: tracksOpen }"
+      @click="tracksOpen = !tracksOpen"
+    >曲目</button>
+    <button
+      v-if="playerStore.lyricLines.length"
+      class="lyrics-toggle"
+      :class="{ active: lyricsOpen }"
+      @click="lyricsOpen = !lyricsOpen"
+    >歌词</button>
+  </div>
   <aside v-if="lyricsOpen && playerStore.lyricLines.length && !isIpodSkin" class="lyrics-panel">
     <div class="lyrics-head">
       <p class="lyrics-title">{{ playerStore.currentSong?.title }}</p>
@@ -1127,6 +1147,26 @@ onUnmounted(() => {
       >
         <span>{{ line.text }}</span>
         <small v-if="line.translation">{{ line.translation }}</small>
+      </button>
+    </div>
+  </aside>
+
+  <!-- Track list panel: pick any song in the current album -->
+  <aside v-if="tracksOpen && !isIpodSkin" class="lyrics-panel tracks-panel">
+    <div class="lyrics-head">
+      <p class="lyrics-title">{{ playerStore.currentAlbum?.title }}</p>
+      <p class="lyrics-sub">{{ playerStore.currentAlbum?.artist }} · 共 {{ playerStore.currentAlbum?.songs.length ?? 0 }} 首</p>
+    </div>
+    <div ref="tracksPanel" class="tracks-scroll">
+      <button
+        v-for="(song, index) in playerStore.currentAlbum?.songs ?? []"
+        :key="index"
+        class="track-row"
+        :class="{ active: index === playerStore.currentTrackIndex }"
+        @click="pickTrack(index)"
+      >
+        <span class="track-no">{{ index === playerStore.currentTrackIndex ? '▶' : index + 1 }}</span>
+        <span class="track-name">{{ song.title }}</span>
       </button>
     </div>
   </aside>
@@ -1921,11 +1961,15 @@ onUnmounted(() => {
   }
 }
 
-.lyrics-toggle {
+.player-toggles {
   position: fixed;
   right: 18px;
   bottom: 64px;
   z-index: 40;
+  display: flex;
+  gap: 10px;
+}
+.lyrics-toggle {
   background: linear-gradient(180deg, #2b2b30, #1c1c20);
   color: #e8e2d4;
   border: 1px solid rgba(255, 255, 255, 0.14);
@@ -1939,6 +1983,53 @@ onUnmounted(() => {
   transition: background 0.2s ease, color 0.2s ease;
 }
 .lyrics-toggle.active { background: #e8e2d4; color: #1c1c20; border-color: #e8e2d4; }
+.info-container { cursor: pointer; }
+.tracks-panel {
+  left: 18px;
+  right: auto;
+  width: min(360px, 92vw);
+  animation-name: tracks-in;
+}
+@keyframes tracks-in {
+  from { opacity: 0; transform: translateX(-14px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+.tracks-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+}
+.track-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: rgba(236, 236, 240, 0.78);
+  font-size: 14.5px;
+  cursor: pointer;
+  text-align: left;
+}
+.track-row:hover { background: rgba(255, 255, 255, 0.07); color: #fff; }
+.track-row.active { background: rgba(255, 255, 255, 0.06); color: #fff; font-weight: 600; }
+.track-no {
+  flex: none;
+  width: 22px;
+  text-align: center;
+  font-size: 12px;
+  color: rgba(236, 236, 240, 0.45);
+}
+.track-row.active .track-no { color: #e5483c; font-size: 11px; }
+.track-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .lyrics-panel {
   position: fixed;
   top: 88px;
