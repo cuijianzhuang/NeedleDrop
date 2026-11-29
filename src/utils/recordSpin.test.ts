@@ -3,8 +3,7 @@ import {
   angleFromMatrix,
   audioRateFromAngularVelocity,
   rateFromAngularVelocity,
-  spinDelayForAngle,
-} from './recordSpin'
+  spinDelayForAngle, scrubTargetTime } from './recordSpin'
 
 describe('rateFromAngularVelocity', () => {
   it('maps LP speed (200°/s) to rate 1', () => {
@@ -44,5 +43,23 @@ describe('spinDelayForAngle', () => {
     expect(spinDelayForAngle(180)).toBeCloseTo(-10)
     expect(spinDelayForAngle(360 + 90)).toBeCloseTo(-5)
     expect(spinDelayForAngle(-90)).toBeCloseTo(-15)
+  })
+})
+
+describe('scrubTargetTime', () => {
+  it('one clockwise revolution advances 12 seconds', () => {
+    expect(scrubTargetTime(30, 360, 240)).toBe(42)
+    expect(scrubTargetTime(30, 180, 240)).toBe(36)
+  })
+  it('counter-clockwise rewinds', () => {
+    expect(scrubTargetTime(30, -360, 240)).toBe(18)
+  })
+  it('clamps at both ends, shy of the duration', () => {
+    expect(scrubTargetTime(30, -3600, 240)).toBe(0)
+    expect(scrubTargetTime(30, 36000, 240)).toBeCloseTo(239.95)
+  })
+  it('unknown duration leaves the position alone', () => {
+    expect(scrubTargetTime(30, 360, NaN)).toBe(30)
+    expect(scrubTargetTime(30, 360, 0)).toBe(30)
   })
 })
