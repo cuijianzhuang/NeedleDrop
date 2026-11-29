@@ -863,16 +863,20 @@ async function handleNetease(request: Request, env: Env, path: string, url: URL)
  *  QQ / Qishui / Kugou / NetEase), or null when unconfigured.
  *  The URL is a plain config value; the API Token lives under
  *  'meting:token' and is never published. */
-/** Umami connection for the footer-stats adapter: the base URL
- *  is the origin of the configured script URL; credentials are
- *  secret site_config keys, never published. */
+/** Umami connection for the footer-stats adapter. The returned
+ *  baseUrl is the DATA API base (path prefix included): a
+ *  self-hosted instance serves it at <origin>/api, but Umami Cloud
+ *  serves the script from cloud.umami.is while its data API lives
+ *  at https://api.umami.is/v1. Credentials are secret site_config
+ *  keys, never published. */
 async function getUmamiConfig(env: Env): Promise<UmamiConfig | null> {
   const src = ((await getConfigValue(env, 'umamiSrc')) || '').trim()
   const websiteId = ((await getConfigValue(env, 'umamiWebsiteId')) || '').trim()
   if (!src || !websiteId) return null
   let baseUrl = ''
   try {
-    baseUrl = new URL(src).origin
+    const origin = new URL(src).origin
+    baseUrl = origin === 'https://cloud.umami.is' ? 'https://api.umami.is/v1' : `${origin}/api`
   } catch {
     return null
   }
