@@ -163,6 +163,7 @@ function clearStaleAnimations() {
   for (const el of [coverWrapRef.value, recordRef.value, armRef.value, controlsRef.value]) {
     el?.getAnimations().forEach((a) => a.cancel());
   }
+  if (recordRef.value) recordRef.value.style.visibility = '';
   if (coverWrapRef.value) coverWrapRef.value.style.zIndex = '';
   if (coverImgRef.value) coverImgRef.value.style.visibility = '';
 }
@@ -197,19 +198,29 @@ function fadeUpControls() {
  *  when the set-piece started. Held with fill:'forwards'
  *  until the set-piece animations replace them. */
 function presetEntryPoses() {
+  // The record assembly (disc + arm) is not merely tucked:
+  // like the reference, it stays invisible for the whole
+  // landing and is revealed already tucked at the preset
+  // moment, so no sliver of disc peeks beside the flyer.
+  if (recordRef.value) recordRef.value.style.visibility = 'hidden';
   recordRef.value?.animate([{ transform: 'translateX(-120px)' }], { duration: 0, fill: 'forwards' });
   armRef.value?.animate([{ transform: 'rotate(-30deg)' }], { duration: 0, fill: 'forwards' });
   controlsRef.value?.animate([{ opacity: 0 }], { duration: 0, fill: 'forwards' });
 }
 
-function playEntrySetPiece() {
+async function playEntrySetPiece() {
   const rec = recordRef.value;
+  if (rec) rec.style.visibility = '';
   rec?.getAnimations().forEach((a) => a.cancel());
-  rec?.animate(
+  const slide = rec?.animate(
     [{ transform: 'translateX(-120px)' }, { transform: 'translateX(0px)' }],
     { duration: 400, easing: 'cubic-bezier(0.2, 0, 0, 1)' },
   );
   animateArmIn(300, 0);
+  // The reference fades the controls up only after the
+  // record's slide completes — arm and record move together,
+  // controls come last.
+  try { await slide?.finished; } catch { /* cancelled */ }
   fadeUpControls();
 }
 
@@ -230,7 +241,7 @@ async function playEnterAnimation() {
     presetEntryPoses();
     await landFlyer(box);
     endTransition();
-    playEntrySetPiece();
+    await playEntrySetPiece();
     return;
   }
   enterAnim.value = false;
@@ -1157,8 +1168,8 @@ onUnmounted(() => {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  left: 0px; /* Adjust cover position to ensure it's fully visible */
-  top: 5px; /* Fine-tune vertical position */
+  left: -30px; /* The reference's cover offset within the stage */
+  top: -10px;
   cursor: pointer; /* Show hand cursor on hover */
 }
 
@@ -1177,15 +1188,17 @@ onUnmounted(() => {
 
 /* Album cover */
 .album-cover {
-  width: 320px;
-  height: 320px;
+  /* The reference's player cover is 380x380 — the same size as
+     the flyer's centre pose, so the landing is a pure glide
+     and rotation with no shrink at touchdown. */
+  width: 380px;
+  height: 380px;
   object-fit: cover;
   border-radius: 2px;
   box-shadow: 0 8px 16px rgba(0, 0, 0, 0.3);
   margin-bottom: 0; /* Remove bottom margin */
   transform: rotate(-5deg) translateY(0); /* Rotate 5 degrees counter-clockwise, initial position not shifted up */
   transition: all 0.2s ease; /* Add transition effect, extend duration for smoother animation */
-  opacity: 0.9; /* Slightly reduce opacity to enhance depth */
 }
 
 /* Direct-entry choreography, ported from the reference player
