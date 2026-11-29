@@ -28,6 +28,12 @@ export interface Env {
   MEDIA: R2Bucket
   SESSION_SECRET: string
   ADMIN_SETUP_TOKEN: string
+  /** Optional QR-login relay on the owner's VPS (see relay/). When
+   *  both are set, QR key/check calls delegate there — sessions
+   *  minted from Cloudflare egress get risk-blocked by NetEase at
+   *  confirm time; a normal VPS session confirms fine. */
+  QR_RELAY_URL?: string
+  QR_RELAY_SECRET?: string
 }
 
 const LIBRARY_SNAPSHOT_KEY = 'snapshots/library.json'
@@ -355,6 +361,23 @@ async function handleAdmin(request: Request, env: Env, path: string): Promise<Re
     return json(request, { ok: true }, 200, { 'Set-Cookie': sessionCookieHeader('', 0) })
   }
   if (path === '/api/admin/netease/qr-key' && request.method === 'GET') {
+    if (env.QR_RELAY_URL && env.QR_RELAY_SECRET) {
+      try {
+        const relay = await fetch(`${env.QR_RELAY_URL.replace(/\/+$/, '')}/qr/key`, {
+          method: 'POST',
+          headers: { 'x-relay-secret': env.QR_RELAY_SECRET },
+          signal: AbortSignal.timeout(20000),
+        })
+        const data = (await relay.json()) as { key?: string; qrUrl?: string }
+        if (relay.ok && data.key) {
+          // The relay holds the session server-side; the client-side
+          // session chain is unused in this mode.
+          return json(request, { key: data.key, session: '', qrUrl: data.qrUrl })
+        }
+      } catch {
+        // fall through to the built-in flow
+      }
+    }
     try {
       const { key, session } = await neteaseQrKey()
       return json(request, { key, session, qrUrl: `https://music.163.com/login?codekey=${key}` })
@@ -366,6 +389,29 @@ async function handleAdmin(request: Request, env: Env, path: string): Promise<Re
     const key = url.searchParams.get('key') || ''
     const session = url.searchParams.get('session') || ''
     if (!key) return json(request, { error: 'key required' }, 400)
+    if (env.QR_RELAY_URL && env.QR_RELAY_SECRET) {
+      try {
+        const relay = await fetch(
+          `${env.QR_RELAY_URL.replace(/\/+$/, '')}/qr/check?key=${encodeURIComponent(key)}`,
+          {
+            headers: { 'x-relay-secret': env.QR_RELAY_SECRET },
+            signal: AbortSignal.timeout(20000),
+          },
+        )
+        const data = (await relay.json()) as { status?: number; cookie?: string }
+        if (relay.ok && data.status === 803 && data.cookie) {
+          await setConfigValue(env, 'netease:cookie', data.cookie)
+          await audit(env, 'netease.login')
+          const account = await neteaseAccount(data.cookie)
+          return json(request, { status: 803, account })
+        }
+        if (relay.ok && typeof data.status === 'number') {
+          return json(request, { status: data.status, session: '' })
+        }
+      } catch {
+        // fall through to the built-in flow
+      }
+    }
     const result = await neteaseQrCheck(key, session)
     if (result.status === 803 && result.cookie) {
       await setConfigValue(env, 'netease:cookie', result.cookie)
