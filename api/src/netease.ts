@@ -137,12 +137,12 @@ function csrfOf(cookie: string): string {
   return cookie.match(/__csrf=([^;]+)/)?.[1] ?? ''
 }
 
-export async function eapi<T>(
+export async function eapiRaw(
   endpoint: string,
   innerPath: string,
   data: Record<string, unknown>,
   cookie = '',
-): Promise<T> {
+): Promise<{ data: Record<string, unknown>; setCookies: string[] }> {
   const header: Record<string, string> = {
     os: 'android',
     appver: '8.7.01',
@@ -170,7 +170,21 @@ export async function eapi<T>(
     body: new URLSearchParams({ params }),
     signal: AbortSignal.timeout(15000),
   })
-  return (await response.json()) as T
+  const setCookies =
+    typeof response.headers.getSetCookie === 'function'
+      ? response.headers.getSetCookie().map((line) => line.split(';')[0].trim()).filter(Boolean)
+      : []
+  return { data: (await response.json()) as Record<string, unknown>, setCookies }
+}
+
+export async function eapi<T>(
+  endpoint: string,
+  innerPath: string,
+  data: Record<string, unknown>,
+  cookie = '',
+): Promise<T> {
+  const { data: result } = await eapiRaw(endpoint, innerPath, data, cookie)
+  return result as T
 }
 
 // ---------------------------------------------------------- normalization
@@ -342,15 +356,6 @@ export async function neteaseAlbum(id: number, cookie = ''): Promise<NeteaseColl
 
 // -------------------------------------------------------------- QR login
 
-const DESKTOP_UA =
-  'Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Safari/537.36 Chrome/91.0.4472.164 NeteaseMusicDesktop/3.1.30.203753'
-
-function randomHex32(): string {
-  return [...crypto.getRandomValues(new Uint8Array(16))]
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('')
-}
-
 function mergeCookiePairs(current: string[], incoming: string[]): string[] {
   const values = new Map<string, string>()
   for (const pair of [...current, ...incoming]) {
@@ -360,25 +365,24 @@ function mergeCookiePairs(current: string[], incoming: string[]): string[] {
   return [...values.values()]
 }
 
-/** The QR flow is stateful: the unikey call seeds an anonymous session
- *  whose cookies must ride along on every check poll, or the scan and
- *  the poll never meet. The Worker is stateless, so the session string
+/** The QR flow is stateful: the unikey call seeds a session whose
+ *  cookies must ride along on every check poll, or the scan and the
+ *  poll never meet. The Worker is stateless, so the session string
  *  round-trips through the admin client (anonymous cookies only — the
  *  authenticated cookie from a successful login is stored server-side
- *  and never returned). */
+ *  and never returned).
+ *
+ *  The flow runs over eapi, NOT weapi: weapi is silently muted from
+ *  datacenter egress (both this sandbox and Cloudflare Workers),
+ *  while the eapi QR endpoints answer normally (unikey + 801 check
+ *  verified). */
 export async function neteaseQrKey(): Promise<{ key: string; session: string }> {
-  const seed = [
-    '__remember_me=true',
-    `_ntes_nuid=${randomHex32()}`,
-    `NMTID=${randomHex32()}`,
-    'os=pc',
-    'appver=3.1.30.203753',
-  ]
-  const { data, setCookies } = await weapiRaw(
+  const seed = APP_COOKIE.split('; ')
+  const { data, setCookies } = await eapiRaw(
     '/login/qrcode/unikey',
+    '/api/login/qrcode/unikey',
     { type: 3 },
     seed.join('; '),
-    DESKTOP_UA,
   )
   const unikey =
     (data as { data?: { unikey?: string }; unikey?: string }).data?.unikey ??
@@ -389,23 +393,27 @@ export async function neteaseQrKey(): Promise<{ key: string; session: string }> 
 
 export interface QrCheckResult {
   status: number // 800 expired · 801 waiting · 802 scanned · 803 confirmed
-  session: string // updated anonymous session for the next poll
+  session: string // updated session for the next poll
   cookie: string // authenticated cookie on 803 (server-side use only)
 }
 
 export async function neteaseQrCheck(key: string, session: string): Promise<QrCheckResult> {
-  const { data, setCookies } = await weapiRaw(
+  const { data, setCookies } = await eapiRaw(
     '/login/qrcode/client/login',
+    '/api/login/qrcode/client/login',
     { key, type: 3 },
     session,
-    DESKTOP_UA,
   )
   const merged = mergeCookiePairs(session.split('; ').filter(Boolean), setCookies).join('; ')
   const code = (data as { code?: number }).code ?? 800
   let cookie = ''
   if (code === 803) {
     const fromBody = (data as { cookie?: unknown }).cookie
-    const candidate = typeof fromBody === 'string' && fromBody ? fromBody : merged
+    const candidate = merged.includes('MUSIC_U')
+      ? merged
+      : typeof fromBody === 'string' && fromBody
+        ? fromBody
+        : ''
     // A 803 without a MUSIC_U is not a usable login; report it as
     // still-scanned so the admin keeps polling instead of storing junk.
     if (candidate.includes('MUSIC_U')) cookie = candidate

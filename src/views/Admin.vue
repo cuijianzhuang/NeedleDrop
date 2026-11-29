@@ -236,7 +236,7 @@ async function startQrLogin() {
   neQrHint.value = '正在生成二维码…'
   const data = await run(() => adminApi.neteaseQrKey())
   if (!data) {
-    neQrHint.value = '二维码生成失败：网易云的扫码通道没响应（服务器出口被静默），改用下方 Cookie 登录'
+    neQrHint.value = '二维码生成失败，请重试；仍不行可改用下方 Cookie 登录'
     return
   }
   neQrImg.value = await QRCode.toDataURL(data.qrUrl, { width: 216, margin: 1 })
