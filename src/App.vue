@@ -173,6 +173,10 @@ body.ipod-mode .title-container {
   left: 0;
   right: 0;
   height: 120px;
+  /* Purely decorative text — never a click shield: this bar
+     spans the full width at z-index 1000 and was swallowing
+     clicks meant for the now-playing pill beneath it. */
+  pointer-events: none;
   width: 100%;
   display: flex;
   align-items: center;
