@@ -298,6 +298,19 @@ export async function neteaseLyric(id: number): Promise<{ lyric: string; tlyric:
   return { lyric: data.lrc?.lyric ?? '', tlyric: data.tlyric?.lyric ?? '' }
 }
 
+/** A single song's album cover, via the plain song/detail
+ *  endpoint (same channel as playlist fills). */
+export async function neteaseSongCover(id: number, cookie = ''): Promise<string | null> {
+  const data = await plainGet<{ songs?: RawSong[] }>(
+    `/song/detail?ids=${encodeURIComponent(`[${id}]`)}`,
+    cookie,
+  )
+  const raw = data.songs?.[0]
+  if (!raw) return null
+  const cover = normalizeSong(raw).cover
+  return cover ? cover.replace(/^http:\/\//, 'https://') : null
+}
+
 export async function neteaseSongUrl(id: number, cookie = ''): Promise<string | null> {
   try {
     const data = await eapi<{ data?: { url?: string | null }[] }>(

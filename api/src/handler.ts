@@ -7,8 +7,7 @@ import {
   neteaseQrCheck,
   neteaseQrKey,
   neteaseSearch,
-  neteaseSongUrl,
-} from './netease'
+  neteaseSongUrl, neteaseSongCover } from './netease'
 import {
   isMetingServer,
   metingDurationSeconds,
@@ -779,6 +778,9 @@ async function handleNetease(request: Request, env: Env, path: string, url: URL)
     if (path === '/api/netease/song-url') {
       const id = Number(url.searchParams.get('id') || 0)
       if (!id) return json(request, { error: 'id required' }, 400)
+      // The song's own cover rides along (fetched in parallel),
+      // so playlist playback can show per-song artwork.
+      const coverPromise = neteaseSongCover(id, cookie).catch(() => null)
       // Multi-account failover: try each stored login in
       // order, then anonymously — the first playable URL wins.
       let songUrl: string | null = null
@@ -797,7 +799,7 @@ async function handleNetease(request: Request, env: Env, path: string, url: URL)
           songUrl = null
         }
       }
-      return json(request, { url: songUrl })
+      return json(request, { url: songUrl, cover: await coverPromise })
     }
     if (path === '/api/netease/fm') {
       return json(request, await neteasePersonalFm(cookie))
@@ -911,7 +913,14 @@ async function handleSource(request: Request, env: Env, path: string, url: URL):
       } catch {
         // not a URL — pass through untouched
       }
-      return json(request, { url: songUrl })
+      let cover: string | null = null
+      try {
+        const tracks = await metingTracks(cfg, server, 'song', id)
+        cover = tracks[0]?.pic ?? null
+      } catch {
+        cover = null
+      }
+      return json(request, { url: songUrl, cover })
     }
     if (path === '/api/source/lyric') {
       const id = url.searchParams.get('id') || ''

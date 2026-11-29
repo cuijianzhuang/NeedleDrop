@@ -4,6 +4,7 @@ export interface Song {
   title: string;
   track: number;
   src: string;     // Full path provided in JSON
+  coverSrc?: string; // Per-song cover (online sources); falls back to the album cover
 }
 
 // Define the structure for an Album based on your JSON

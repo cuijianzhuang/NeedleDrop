@@ -44,6 +44,10 @@ interface PlayerState {
   /** Synced lyric lines for the current track (NetEase tracks),
    *  shared so both skins can render them. */
   lyricLines: LyricLine[];
+  /** Per-song covers resolved at play time for online refs
+   *  (song src -> cover URL), for library albums whose snapshot
+   *  tracks carry no cover of their own. */
+  resolvedCovers: Record<string, string>;
 }
 
 export const usePlayerStore = defineStore('player', {
@@ -64,6 +68,7 @@ export const usePlayerStore = defineStore('player', {
     })(),
     playMode: readPlayMode(),
     lyricLines: [],
+    resolvedCovers: {},
   }),
 
   getters: {
@@ -73,6 +78,19 @@ export const usePlayerStore = defineStore('player', {
         return state.currentAlbum.songs[state.currentTrackIndex];
       }
       return null;
+    },
+    // The cover to display for the current song: the song's own
+    // cover when known (queue albums carry one per song; library
+    // online tracks resolve one at play time), else the album's.
+    currentCoverSrc(state): string {
+      const album = state.currentAlbum;
+      if (!album) return '';
+      const song =
+        state.currentTrackIndex >= 0 && state.currentTrackIndex < album.songs.length
+          ? album.songs[state.currentTrackIndex]
+          : null;
+      if (!song) return album.coverSrc ?? '';
+      return song.coverSrc || state.resolvedCovers[song.src] || album.coverSrc || '';
     },
     // Getter to check if a track is currently loaded
     isTrackLoaded(state): boolean {
@@ -203,6 +221,9 @@ export const usePlayerStore = defineStore('player', {
     },
 
     // Action to seek to a specific time
+    setResolvedCover(src: string, cover: string) {
+      if (cover) this.resolvedCovers[src] = cover;
+    },
     seek(time: number) {
       if (this.isTrackLoaded) {
         console.log(`[PlayerStore] Seek action to: ${time}`);
