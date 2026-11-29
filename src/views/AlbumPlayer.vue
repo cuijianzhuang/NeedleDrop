@@ -340,16 +340,25 @@ import { activeLyricIndex, parseLyrics, type LyricLine } from '../utils/lyrics';
 
 // --- Lyrics (NetEase tracks) ---
 // Lyric lines live in playerStore so the iPod skin can show them too.
-const lyricsOpen = ref(false);
-const tracksOpen = ref(false);
+// One floating panel with two tabs: the track list and the
+// lyrics share the right-side card instead of towering over
+// both sides of the turntable.
+const panelTab = ref<'tracks' | 'lyrics' | null>(null);
+const lyricsOpen = computed(() => panelTab.value === 'lyrics');
+function togglePanel(tab: 'tracks' | 'lyrics') {
+  panelTab.value = panelTab.value === tab ? null : tab;
+}
+watch(() => playerStore.lyricLines.length, (n) => {
+  if (panelTab.value === 'lyrics' && n === 0) panelTab.value = 'tracks';
+});
 const tracksPanel = ref<HTMLElement | null>(null);
 function scrollActiveTrack() {
   requestAnimationFrame(() => {
     tracksPanel.value?.querySelector('.track-row.active')?.scrollIntoView({ block: 'center' });
   });
 }
-watch(tracksOpen, (open) => { if (open) scrollActiveTrack(); });
-watch(() => playerStore.currentTrackIndex, () => { if (tracksOpen.value) scrollActiveTrack(); });
+watch(panelTab, (tab) => { if (tab === 'tracks') scrollActiveTrack(); });
+watch(() => playerStore.currentTrackIndex, () => { if (panelTab.value === 'tracks') scrollActiveTrack(); });
 function pickTrack(index: number) {
   playerStore.selectTrack(index);
   playerStore.play();
@@ -1025,7 +1034,7 @@ onUnmounted(() => {
           </button>
 
           <!-- Track info container -->
-          <div class="info-container" title="选择曲目" @click="tracksOpen = true">
+          <div class="info-container" title="选择曲目" @click="panelTab = 'tracks'">
             <!-- Outer frame SVG -->
             <img :src="infoOuterSvg" class="info-frame" width="160" height="70" alt="Info Frame">
             
@@ -1118,57 +1127,63 @@ onUnmounted(() => {
   <!-- The audio elements are rendered by App.vue (session-level);
        this view borrows them via utils/audioElements. -->
 
-  <!-- Track list + lyrics: deck-style toggles, bottom right -->
+  <!-- Track list + lyrics: deck-style toggles, bottom right.
+       Both live in ONE tabbed panel on the right; its height
+       hugs the content instead of stretching full-screen. -->
   <div v-if="!isIpodSkin" class="player-toggles">
     <button
       class="lyrics-toggle"
-      :class="{ active: tracksOpen }"
-      @click="tracksOpen = !tracksOpen"
+      :class="{ active: panelTab === 'tracks' }"
+      @click="togglePanel('tracks')"
     >曲目</button>
     <button
       v-if="playerStore.lyricLines.length"
       class="lyrics-toggle"
-      :class="{ active: lyricsOpen }"
-      @click="lyricsOpen = !lyricsOpen"
+      :class="{ active: panelTab === 'lyrics' }"
+      @click="togglePanel('lyrics')"
     >歌词</button>
   </div>
-  <aside v-if="lyricsOpen && playerStore.lyricLines.length && !isIpodSkin" class="lyrics-panel">
-    <div class="lyrics-head">
-      <p class="lyrics-title">{{ playerStore.currentSong?.title }}</p>
-      <p class="lyrics-sub">{{ playerStore.currentAlbum?.artist }}<span v-if="playerStore.currentAlbum?.title"> · {{ playerStore.currentAlbum.title }}</span></p>
+  <aside v-if="panelTab !== null && !isIpodSkin" class="lyrics-panel">
+    <div v-if="playerStore.lyricLines.length" class="panel-tabs">
+      <button :class="{ active: panelTab === 'tracks' }" @click="panelTab = 'tracks'">曲目</button>
+      <button :class="{ active: panelTab === 'lyrics' }" @click="panelTab = 'lyrics'">歌词</button>
     </div>
-    <div ref="lyricsPanel" class="lyrics-scroll">
-      <button
-        v-for="(line, index) in playerStore.lyricLines"
-        :key="index"
-        class="lyric-line"
-        :class="{ active: index === activeLine }"
-        @click="seekToLine(line)"
-      >
-        <span>{{ line.text }}</span>
-        <small v-if="line.translation">{{ line.translation }}</small>
-      </button>
-    </div>
-  </aside>
-
-  <!-- Track list panel: pick any song in the current album -->
-  <aside v-if="tracksOpen && !isIpodSkin" class="lyrics-panel tracks-panel">
-    <div class="lyrics-head">
-      <p class="lyrics-title">{{ playerStore.currentAlbum?.title }}</p>
-      <p class="lyrics-sub">{{ playerStore.currentAlbum?.artist }} · 共 {{ playerStore.currentAlbum?.songs.length ?? 0 }} 首</p>
-    </div>
-    <div ref="tracksPanel" class="tracks-scroll">
-      <button
-        v-for="(song, index) in playerStore.currentAlbum?.songs ?? []"
-        :key="index"
-        class="track-row"
-        :class="{ active: index === playerStore.currentTrackIndex }"
-        @click="pickTrack(index)"
-      >
-        <span class="track-no">{{ index === playerStore.currentTrackIndex ? '▶' : index + 1 }}</span>
-        <span class="track-name">{{ song.title }}</span>
-      </button>
-    </div>
+    <template v-if="panelTab === 'tracks'">
+      <div class="lyrics-head">
+        <p class="lyrics-title">{{ playerStore.currentAlbum?.title }}</p>
+        <p class="lyrics-sub">{{ playerStore.currentAlbum?.artist }} · 共 {{ playerStore.currentAlbum?.songs.length ?? 0 }} 首</p>
+      </div>
+      <div ref="tracksPanel" class="tracks-scroll">
+        <button
+          v-for="(song, index) in playerStore.currentAlbum?.songs ?? []"
+          :key="index"
+          class="track-row"
+          :class="{ active: index === playerStore.currentTrackIndex }"
+          @click="pickTrack(index)"
+        >
+          <span class="track-no">{{ index === playerStore.currentTrackIndex ? '▶' : index + 1 }}</span>
+          <span class="track-name">{{ song.title }}</span>
+        </button>
+      </div>
+    </template>
+    <template v-else>
+      <div class="lyrics-head">
+        <p class="lyrics-title">{{ playerStore.currentSong?.title }}</p>
+        <p class="lyrics-sub">{{ playerStore.currentAlbum?.artist }}<span v-if="playerStore.currentAlbum?.title"> · {{ playerStore.currentAlbum.title }}</span></p>
+      </div>
+      <div ref="lyricsPanel" class="lyrics-scroll">
+        <button
+          v-for="(line, index) in playerStore.lyricLines"
+          :key="index"
+          class="lyric-line"
+          :class="{ active: index === activeLine }"
+          @click="seekToLine(line)"
+        >
+          <span>{{ line.text }}</span>
+          <small v-if="line.translation">{{ line.translation }}</small>
+        </button>
+      </div>
+    </template>
   </aside>
 
 </template>
@@ -1984,16 +1999,30 @@ onUnmounted(() => {
 }
 .lyrics-toggle.active { background: #e8e2d4; color: #1c1c20; border-color: #e8e2d4; }
 .info-container { cursor: pointer; }
-.tracks-panel {
-  left: 18px;
-  right: auto;
-  width: min(360px, 92vw);
-  animation-name: tracks-in;
+.panel-tabs {
+  flex: none;
+  display: flex;
+  gap: 6px;
+  padding: 14px 16px 0;
 }
-@keyframes tracks-in {
-  from { opacity: 0; transform: translateX(-14px); }
-  to { opacity: 1; transform: translateX(0); }
+.panel-tabs button {
+  flex: 1;
+  padding: 7px 0;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: transparent;
+  color: rgba(236, 236, 240, 0.6);
+  font-size: 13.5px;
+  letter-spacing: 0.1em;
+  cursor: pointer;
 }
+.panel-tabs button.active {
+  background: #e8e2d4;
+  border-color: #e8e2d4;
+  color: #1c1c20;
+  font-weight: 600;
+}
+.lyrics-scroll, .tracks-scroll { min-height: 0; }
 .tracks-scroll {
   flex: 1;
   overflow-y: auto;
@@ -2034,7 +2063,7 @@ onUnmounted(() => {
   position: fixed;
   top: 88px;
   right: 18px;
-  bottom: 118px;
+  max-height: calc(100vh - 206px);
   width: min(400px, 92vw);
   z-index: 39;
   display: flex;
