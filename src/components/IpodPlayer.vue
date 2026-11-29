@@ -75,7 +75,7 @@
           </div>
         </div>
 
-        <div v-if="layer.screen === 'albums'" ref="listEl" class="ipod-list">
+        <div v-if="layer.screen === 'albums'" class="ipod-list">
           <div
             v-for="(a, idx) in allAlbums"
             :key="a.id"
@@ -111,7 +111,7 @@
         </div>
 
         <!-- Track list mode (center button toggles) -->
-        <div v-if="layer.screen === 'tracks'" ref="listEl" class="ipod-list">
+        <div v-if="layer.screen === 'tracks'" class="ipod-list">
           <div
             v-for="(song, idx) in songs"
             :key="song.track"
@@ -328,7 +328,6 @@ const menuIndex = ref(0)
 const albumsIndex = ref(0)
 const settingsIndex = ref(0)
 const cfIndex = ref(0)
-const listEl = ref<HTMLElement | null>(null)
 
 const statusTitle = computed(() => {
   switch (screen.value) {
@@ -495,12 +494,7 @@ function cfStyle(offset: number) {
     transform:
       offset === 0
         ? 'translateX(0) translateZ(30px)'
-        : // Reference geometry: a tight 38%-of-cover step and a steep
-          // 68° turn, so side covers tuck behind the centre cover as
-          // narrow slivers and the outer ones bleed off the screen
-          // edges. The old 52% step at 58° left white gaps and the
-          // sides read as flat posters in a row.
-          `translateX(${offset * 38}%) translateZ(${-abs * 14}px) rotateY(${-sign * 68}deg)`,
+        : `translateX(${offset * 52}%) translateZ(${-abs * 42}px) rotateY(${-sign * 58}deg)`,
     zIndex: 10 - abs,
     opacity: abs > 3 ? 0 : 1,
   }
@@ -517,7 +511,21 @@ watch(screen, (s) => {
 
 function scrollSelectedIntoView() {
   nextTick(() => {
-    listEl.value?.querySelector('.selected')?.scrollIntoView({ block: 'nearest' })
+    // The view stack can hold two layers at once and both the albums
+    // and tracks screens render an .ipod-list, so a shared template
+    // ref pointed at whichever list mounted last — often the hidden
+    // one — and the visible list never scrolled with the selection.
+    // Scope the lookup to the current layer and scroll it directly
+    // (scrollIntoView also dragged ancestor scrollers around).
+    const scope = wrapRef.value?.querySelector('.ipod-layer.is-current') ?? wrapRef.value
+    const list = scope?.querySelector<HTMLElement>('.ipod-list')
+    const row = list?.querySelector<HTMLElement>('.selected')
+    if (!list || !row) return
+    const scale = shellScale.value || 1
+    const lr = list.getBoundingClientRect()
+    const rr = row.getBoundingClientRect()
+    if (rr.top < lr.top) list.scrollTop -= (lr.top - rr.top) / scale
+    else if (rr.bottom > lr.bottom) list.scrollTop += (rr.bottom - lr.bottom) / scale
   })
 }
 
@@ -957,7 +965,7 @@ function onCfClickCapture(event: MouseEvent) {
 .ipod-cf-stage {
   position: relative;
   flex: 1;
-  perspective: 600px;
+  perspective: 520px;
   transform-style: preserve-3d;
   overflow: hidden;
 }
