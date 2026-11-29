@@ -146,7 +146,9 @@ onMounted(async () => {
   inset: 0;
   display: flex;
   flex-direction: column;
-  background: #000;
+  /* Transparent: the Cover Flow's blurred-cover backdrop
+     (CoverBackdrop) is the stage background, as in the
+     reference — not a flat black box. */
 }
 .browse-toolbar {
   position: absolute;
