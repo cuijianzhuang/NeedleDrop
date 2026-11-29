@@ -1,12 +1,12 @@
 <template>
-  <div class="ipod-wrap" @pointerdown="poke" @wheel="onMouseWheel">
-    <div class="ipod">
+  <div class="ipod-wrap" ref="wrapRef" @pointerdown="poke" @wheel="onMouseWheel">
+    <div class="ipod" :style="{ transform: `scale(${shellScale})` }">
       <!-- Screen -->
       <div class="ipod-screen">
         <div class="ipod-statusbar">
           <span class="ipod-status-title">{{ statusTitle }}</span>
           <span class="ipod-status-icons">
-            <span v-if="screen === 'now' || screen === 'coverflow'">{{ playerStore.isPlaying ? '▶' : '❚❚' }}</span>
+            <svg v-if="screen === 'now' || screen === 'coverflow'" class="ipod-status-glyph" viewBox="0 0 24 24" aria-hidden="true"><path v-if="playerStore.isPlaying" d="M7 4.5v15l13-7.5z" fill="currentColor"/><path v-else d="M6.5 4.5h4v15h-4zM13.5 4.5h4v15h-4z" fill="currentColor"/></svg>
             <span class="ipod-battery" aria-hidden="true"></span>
           </span>
         </div>
@@ -177,9 +177,9 @@
         @click.capture="onWheelClickCapture"
       >
         <button class="wheel-zone zone-menu" @click.stop="onMenu">MENU</button>
-        <button class="wheel-zone zone-prev" @click.stop="onPrev" aria-label="Previous">⏮</button>
-        <button class="wheel-zone zone-next" @click.stop="onNext" aria-label="Next">⏭</button>
-        <button class="wheel-zone zone-play" @click.stop="onPlayPause" aria-label="Play/Pause">▶❚❚</button>
+        <button class="wheel-zone zone-prev" @click.stop="onPrev" aria-label="Previous"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 5.5h2.6v13H5.5zM19.5 5.5v13L10 12z" fill="currentColor"/></svg></button>
+        <button class="wheel-zone zone-next" @click.stop="onNext" aria-label="Next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.9 5.5h2.6v13h-2.6zM4.5 5.5v13L14 12z" fill="currentColor"/></svg></button>
+        <button class="wheel-zone zone-play" @click.stop="onPlayPause" aria-label="Play/Pause"><svg viewBox="0 0 26 24" aria-hidden="true"><path d="M3 5v14l9-7zM14.8 5h2.7v14h-2.7zM19.3 5H22v14h-2.7z" fill="currentColor"/></svg></button>
         <button class="wheel-center" @click.stop="onCenter" aria-label="Select"></button>
       </div>
     </div>
@@ -195,6 +195,24 @@ import { useSiteStore } from '../store/siteStore'
 import { PLAY_MODE_LABELS } from '../utils/libraryView'
 import { angleFromCenter, deltaAngle, volumeFromDrag } from '../utils/ipodWheel'
 import { activeLyricIndex } from '../utils/lyrics'
+
+// --- Shell scale-to-fit (the reference's approach: a fixed
+// 380x640 shell, scaled down to whatever room the page gives it) --
+const wrapRef = ref<HTMLElement | null>(null)
+const shellScale = ref(1)
+function fitShell() {
+  const el = wrapRef.value
+  if (!el) return
+  const s = getComputedStyle(el)
+  const availW = el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)
+  const availH = el.clientHeight - parseFloat(s.paddingTop) - parseFloat(s.paddingBottom)
+  shellScale.value = Math.min(1, availW / 380, availH / 640)
+}
+onMounted(() => {
+  fitShell()
+  window.addEventListener('resize', fitShell)
+})
+onUnmounted(() => window.removeEventListener('resize', fitShell))
 
 const currentLyric = computed(() => {
   const lines = playerStore.lyricLines
@@ -722,29 +740,40 @@ function onCfClickCapture(event: MouseEvent) {
   background: radial-gradient(120% 90% at 50% 28%, #9d9d9d, #787878 55%, #5a5a5a);
 }
 .ipod {
-  width: min(330px, 94vw);
-  max-height: 100%;
-  background: linear-gradient(165deg, #3b3b3f, #0a0a0b 55%, #000000);
-  border-radius: 34px;
-  padding: 18px 18px 22px;
-  box-shadow: 0 30px 70px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.15);
+  /* Reference shell: a fixed 380x640 device (scaled to fit by
+     shellScale), black theme gradient, screen inset 24px. */
+  width: 380px;
+  height: 640px;
+  flex: none;
+  background: linear-gradient(180deg, #4a4a4a, #2a2a2a 15%, #1e1e1e 50%, #151515);
+  border-radius: 36px;
+  padding: 24px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1), inset 0 2px 4px rgba(255, 255, 255, 0.05), 0 8px 32px rgba(0, 0, 0, 0.5);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 18px;
+  justify-content: space-between;
   box-sizing: border-box;
+  animation: ipod-appear 0.5s ease-out;
+}
+@keyframes ipod-appear {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 .ipod-screen {
   width: 100%;
-  aspect-ratio: 4 / 3;
-  background: linear-gradient(180deg, #f4f4f6, #dcdce0);
-  border-radius: 6px;
+  height: 290px;
+  flex: none;
+  background: #fff;
+  border: 4px solid #1a1a1a;
+  box-sizing: border-box;
+  border-radius: 8px;
   color: #16181d;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.55);
-  font-family: -apple-system, 'Helvetica Neue', Arial, sans-serif;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.9), 0 2px 4px rgba(0, 0, 0, 0.25);
+  font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
 }
 .ipod-statusbar {
   position: relative;
@@ -752,13 +781,14 @@ function onCfClickCapture(event: MouseEvent) {
   display: flex;
   justify-content: flex-end;
   align-items: center;
-  padding: 5px 9px;
-  background: linear-gradient(180deg, #fdfdfd, #cfcfd4);
+  height: 22px;
+  min-height: 22px;
+  padding: 0 8px;
+  background: linear-gradient(180deg, #fefefe, #e6e8ea, #d0d3d6 80%, #c0c3c6);
   border-bottom: 1px solid rgba(0, 0, 0, 0.18);
-  font-size: 0.72rem;
-  font-weight: 600;
-  min-height: 15px;
-  box-sizing: content-box;
+  font-size: 13px;
+  font-weight: 700;
+  box-sizing: border-box;
 }
 /* Reference status bar: the title is centred, battery sits right. */
 .ipod-status-title {
@@ -772,15 +802,35 @@ function onCfClickCapture(event: MouseEvent) {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: #2f6db3;
+  color: #333;
+}
+.ipod-status-glyph {
+  width: 11px;
+  height: 11px;
+  display: block;
 }
 .ipod-battery {
-  width: 20px;
-  height: 9px;
-  border: 1px solid #57a047;
+  position: relative;
+  width: 24px;
+  height: 12px;
+  border: 1px solid #626262;
   border-radius: 2px;
-  background: linear-gradient(90deg, #6fbf5a 75%, transparent 75%);
+  background: #a5e07f linear-gradient(180deg, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0) 45%, rgba(0, 0, 0, 0.18) 100%);
   display: inline-block;
+  box-sizing: border-box;
+}
+.ipod-battery::after {
+  content: '';
+  position: absolute;
+  right: -4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 2px;
+  height: 4px;
+  border: 1px solid #626262;
+  border-left: 0;
+  border-radius: 0 1.5px 1.5px 0;
+  background: #c4c4c4;
 }
 .ipod-menu {
   flex: 1;
@@ -850,7 +900,7 @@ function onCfClickCapture(event: MouseEvent) {
 }
 
 .ipod-menu-list {
-  flex: 0.95;
+  flex: 1.06;
   padding: 4px 0;
   min-width: 0;
 }
@@ -858,8 +908,8 @@ function onCfClickCapture(event: MouseEvent) {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 7px 10px;
-  font-size: 0.9rem;
+  padding: 9px 12px;
+  font-size: 0.98rem;
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
@@ -869,12 +919,13 @@ function onCfClickCapture(event: MouseEvent) {
   color: #fff;
 }
 .ipod-menu-arrow {
-  opacity: 0.55;
+  opacity: 0.9;
   font-weight: 400;
+  font-size: 1.1rem;
 }
 .ipod-menu-art {
   position: relative;
-  flex: 1.05;
+  flex: 0.94;
   min-width: 0;
   height: 100%;
   overflow: hidden;
@@ -942,31 +993,39 @@ function onCfClickCapture(event: MouseEvent) {
 .ipod-now {
   flex: 1;
   display: flex;
-  gap: 12px;
-  padding: 12px;
+  gap: 4px;
+  padding: 16px 12px 0;
   min-height: 0;
 }
 .ipod-cover-wrap {
   flex: none;
-  width: 44%;
+  width: 128px;
+  margin: 0 12px;
+  perspective: 420px;
 }
 .ipod-cover {
   width: 100%;
   aspect-ratio: 1;
   object-fit: cover;
   display: block;
+  /* The classic Now Playing tilt (reference artwork: rotateY 18deg). */
+  transform: rotateY(18deg);
+  border: 1px solid #f3f3f3;
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
 }
 .ipod-cover-reflection {
   width: 100%;
-  aspect-ratio: 1;
+  /* A short floor reflection (36% of the cover), not a full
+     second cover — the full-height version flooded the screen. */
+  aspect-ratio: 100 / 36;
   object-fit: cover;
+  object-position: top;
   display: block;
-  transform: scaleY(-1);
+  transform: scaleY(-1) rotateY(18deg);
   margin-top: 3px;
-  opacity: 0.28;
-  -webkit-mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.8), transparent 45%);
-  mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.8), transparent 45%);
+  opacity: 0.32;
+  -webkit-mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.55), transparent 82%);
+  mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.55), transparent 82%);
 }
 .ipod-meta {
   flex: 1;
@@ -975,18 +1034,23 @@ function onCfClickCapture(event: MouseEvent) {
   overflow: hidden;
 }
 .ipod-song {
-  font-weight: 700;
+  font-weight: 600;
   font-size: 0.92rem;
   line-height: 1.35;
-  word-break: break-word;
+  color: #000;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .ipod-artist,
 .ipod-album {
-  color: #55585f;
-  font-size: 0.82rem;
-  margin-top: 3px;
+  color: #636567;
+  font-size: 0.75rem;
+  margin-top: 2px;
   line-height: 1.35;
-  word-break: break-word;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .ipod-trackno {
   color: #8a8d94;
@@ -994,7 +1058,7 @@ function onCfClickCapture(event: MouseEvent) {
   margin-top: 10px;
 }
 .ipod-now.has-lyric { flex: none; }
-.ipod-now.has-lyric .ipod-cover-wrap { width: 26%; }
+.ipod-now.has-lyric .ipod-cover-wrap { width: 74px; }
 .ipod-now.has-lyric .ipod-cover-reflection { display: none; }
 .ipod-now.has-lyric .ipod-trackno { display: none; }
 .ipod-now.has-lyric .ipod-album { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1055,40 +1119,49 @@ function onCfClickCapture(event: MouseEvent) {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 7px 10px 9px;
-  font-size: 0.7rem;
-  color: #55585f;
+  min-height: 54px;
+  padding: 0 16px 10px;
+  box-sizing: border-box;
+  font-size: 12px;
+  color: #000;
 }
 .ipod-bar {
   flex: 1;
   height: 8px;
-  border-radius: 4px;
-  background: rgba(0, 0, 0, 0.15);
+  border-radius: 1px;
+  background: linear-gradient(180deg, #e8e8e8, #c8c8c8, #b0b0b0);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.3);
   overflow: hidden;
 }
 .ipod-bar-fill {
   height: 100%;
-  background: linear-gradient(180deg, #7db3e8, #2f6db3);
+  background: linear-gradient(180deg, #7ec0f8, #3d9ae8 30%, #1a75cf 70%, #0d5aa8);
+  border-radius: 1px;
   transition: width 0.2s linear;
 }
 .ipod-bar-fill.volume {
-  background: linear-gradient(180deg, #9a9aa0, #55585f);
+  background: linear-gradient(180deg, #f2f2f2, #a8a8ae);
 }
 .ipod-bar-mark {
-  font-size: 0.9rem;
-  color: #55585f;
+  font-size: 17px;
+  font-weight: 700;
+  color: #000;
+  line-height: 1;
 }
 .ipod-wheel {
   position: relative;
   flex: none;
-  width: min(230px, 62vw);
+  width: 296px;
   aspect-ratio: 1;
   border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.35);
   background: #35353b;
-  box-shadow: inset 0 2px 6px rgba(255, 255, 255, 0.12), inset 0 -6px 14px rgba(0, 0, 0, 0.5), 0 6px 18px rgba(0, 0, 0, 0.45);
+  box-shadow: inset 0 2px 4px rgba(255, 255, 255, 0.35), inset 0 -2px 4px rgba(0, 0, 0, 0.08), 0 2px 8px rgba(0, 0, 0, 0.12);
   touch-action: none;
 }
 .wheel-center {
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
   position: absolute;
   left: 50%;
   top: 50%;
@@ -1098,41 +1171,56 @@ function onCfClickCapture(event: MouseEvent) {
   border-radius: 50%;
   border: none;
   background: radial-gradient(circle at 35% 30%, #4a4a51, #26262b 70%);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.15);
+  border: 1px solid rgba(0, 0, 0, 0.5);
+  box-shadow: inset 0 4px 8px rgba(0, 0, 0, 0.12), inset 0 -2px 4px rgba(255, 255, 255, 0.35), 0 1px 2px rgba(0, 0, 0, 0.1);
   cursor: pointer;
+  transition: transform 0.1s ease, opacity 0.1s ease;
+}
+.wheel-center:active {
+  transform: translate(-50%, -50%) scale(0.98);
+  opacity: 0.95;
 }
 .wheel-zone {
   position: absolute;
   background: transparent;
   border: none;
-  color: rgba(255, 255, 255, 0.88);
-  font-size: 0.72rem;
-  font-weight: 600;
-  letter-spacing: 0.08em;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+  color: #fff;
+  font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
   cursor: pointer;
-  padding: 10px;
+  padding: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.wheel-zone svg {
+  width: 22px;
+  height: 22px;
+  display: block;
+  pointer-events: none;
 }
 .zone-menu {
-  top: 4%;
+  top: 3.5%;
   left: 50%;
   transform: translateX(-50%);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 2px;
 }
 .zone-prev {
-  left: 4%;
+  left: 1%;
   top: 50%;
   transform: translateY(-50%);
-  font-size: 0.9rem;
 }
 .zone-next {
-  right: 4%;
+  right: 1%;
   top: 50%;
   transform: translateY(-50%);
-  font-size: 0.9rem;
 }
 .zone-play {
-  bottom: 4%;
+  bottom: 3.5%;
   left: 50%;
   transform: translateX(-50%);
-  font-size: 0.8rem;
 }
 </style>
