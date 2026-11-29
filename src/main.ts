@@ -1,3 +1,4 @@
+import { registerSW } from 'virtual:pwa-register'
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import router from './router'
@@ -7,6 +8,8 @@ import App from './App.vue'
 import { updateCanonicalLink } from './utils/seo'
 import { loadSiteConfig, applyUmami } from './config/site'
 import { useSiteStore } from './store/siteStore'
+
+registerSW({ immediate: true })
 
 async function bootstrap() {
   // Runtime configuration first: /site.json decides title, media base,
