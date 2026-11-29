@@ -15,7 +15,7 @@ import {
   spinDelayForAngle,
 } from '@/utils/recordSpin';
 import { PLAY_MODE_LABELS } from '@/utils/libraryView';
-import type { Album } from '@/services/musicService';
+import type { Album, Song } from '@/services/musicService';
 
 // Import SVG assets
 import nextButtonSvg from '@/assets/NEXT.svg';
