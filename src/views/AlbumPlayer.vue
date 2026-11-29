@@ -7,8 +7,7 @@ import { useLibraryStore } from '@/store/libraryStore';
 import { usePlayerStore, readLastPlayed } from '@/store/playerStore'; // Import the player store
 import { useSiteStore } from '@/store/siteStore';
 import { resolvePlayerSkin } from '@/config/site';
-import IpodPlayer from '@/components/IpodPlayer.vue'
-import CoverBackdrop from '../components/CoverBackdrop.vue';;
+import IpodPlayer from '@/components/IpodPlayer.vue';
 import { angleFromCenter, deltaAngle } from '@/utils/ipodWheel';
 import {
   angleFromMatrix,
@@ -883,7 +882,6 @@ onUnmounted(() => {
 
   <!-- Body area: use specified container and styles -->
   <div v-else class="body-container flex items-center justify-center overflow-visible pt-[120px] pl-[60px] pr-[60px] pb-[60px]">
-    <CoverBackdrop :src="(localCurrentAlbum || currentAlbumFromStore)?.coverSrc" />
     <!-- Loading state -->
     <div v-if="!localCurrentAlbum && !currentAlbumFromStore" class="loading-state">
       <p>Loading Album...</p>
@@ -1104,9 +1102,6 @@ onUnmounted(() => {
 
 /* Correct the layout inside the body container */
 .player-content {
-  /* Above the CoverBackdrop wash (z-index 0). */
-  position: relative;
-  z-index: 1;
   width: 100%;
   height: 100%;
   display: flex;

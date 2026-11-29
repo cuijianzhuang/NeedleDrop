@@ -8,7 +8,6 @@
     @pointerup="onPointerUp"
     @pointercancel="onPointerUp"
   >
-    <CoverBackdrop :src="focused?.coverSrc" />
     <div ref="stageRef" class="coverflow-stage">
       <div
         v-for="(album, index) in albums"
@@ -56,7 +55,6 @@
 <script setup lang="ts">
 import { computed, onActivated, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { Album } from '../services/musicService'
-import CoverBackdrop from './CoverBackdrop.vue'
 import {
   clampIndex,
   RENDER_RANGE,
