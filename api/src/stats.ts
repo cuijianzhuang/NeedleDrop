@@ -64,7 +64,7 @@ async function umamiLogin(cfg: UmamiConfig): Promise<string> {
   if (tokenCache?.key === key) return tokenCache.token
   if (loginInflight?.key === key) return loginInflight.promise
   const promise = (async () => {
-    const res = await fetch(`${cfg.baseUrl}/api/auth/login`, {
+    const res = await fetch(`${cfg.baseUrl}/auth/login`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ username: cfg.username, password: cfg.password }),
@@ -87,7 +87,10 @@ async function umamiLogin(cfg: UmamiConfig): Promise<string> {
 async function umamiGet(cfg: UmamiConfig, path: string): Promise<unknown> {
   const headers: Record<string, string> = { accept: 'application/json' }
   if (cfg.apiKey) {
+    // Both documented key headers: x-umami-api-key (official API-key
+    // doc) and Bearer (current Cloud docs) — either is accepted.
     headers['x-umami-api-key'] = cfg.apiKey
+    headers.authorization = `Bearer ${cfg.apiKey}`
   } else {
     headers.authorization = `Bearer ${await umamiLogin(cfg)}`
   }
@@ -104,11 +107,11 @@ async function umamiGet(cfg: UmamiConfig, path: string): Promise<unknown> {
 
 export async function fetchUmamiStats(cfg: UmamiConfig, now = Date.now()): Promise<FooterStats> {
   const statsPath = (startAt: number) =>
-    `/api/websites/${encodeURIComponent(cfg.websiteId)}/stats?startAt=${startAt}&endAt=${now}`
+    `/websites/${encodeURIComponent(cfg.websiteId)}/stats?startAt=${startAt}&endAt=${now}`
   const [total, today, active] = await Promise.all([
     umamiGet(cfg, statsPath(EPOCH_MS)),
     umamiGet(cfg, statsPath(shanghaiDayStartMs(now))),
-    umamiGet(cfg, `/api/websites/${encodeURIComponent(cfg.websiteId)}/active`),
+    umamiGet(cfg, `/websites/${encodeURIComponent(cfg.websiteId)}/active`),
   ])
   return {
     totalVisitors: statValue((total as { visitors?: unknown } | null)?.visitors),
