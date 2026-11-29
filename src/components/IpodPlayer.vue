@@ -154,7 +154,7 @@
         <div v-if="screen === 'now'" class="ipod-bottombar">
           <template v-if="adjustingVolume">
             <span class="ipod-bar-mark">−</span>
-            <div class="ipod-bar"><div class="ipod-bar-fill volume" :style="{ width: volumePct }"></div></div>
+            <div class="ipod-bar volume"><div class="ipod-bar-fill" :style="{ width: volumePct }"></div></div>
             <span class="ipod-bar-mark">+</span>
           </template>
           <template v-else>
@@ -1139,8 +1139,11 @@ function onCfClickCapture(event: MouseEvent) {
   border-radius: 1px;
   transition: width 0.2s linear;
 }
-.ipod-bar-fill.volume {
-  background: linear-gradient(180deg, #f2f2f2, #a8a8ae);
+.ipod-bar.volume {
+  /* The reference's volume bar: same gloss track and blue fill
+     as the scrubber, just taller (10px). The old silver fill was
+     nearly invisible against the track. */
+  height: 10px;
 }
 .ipod-bar-mark {
   font-size: 17px;
