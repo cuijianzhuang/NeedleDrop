@@ -11,6 +11,7 @@
       <div
         v-for="(album, index) in albums"
         :key="album.id"
+        :ref="(el) => setItemRef(el, index)"
         class="coverflow-item"
         :class="{ 'is-hovered': index === hoverIndex }"
         :style="itemStyle(index)"
@@ -61,7 +62,9 @@ import {
 } from '../utils/coverFlowMotion'
 
 const props = defineProps<{ albums: Album[] }>()
-const emit = defineEmits<{ (e: 'select', album: Album): void }>()
+const emit = defineEmits<{
+  (e: 'select', album: Album, rect?: { left: number; top: number; width: number; height: number }): void
+}>()
 
 /** Discrete model (the reference's): an integer center index; the
  *  items' transforms are pure functions of their offset, and a CSS
@@ -88,6 +91,20 @@ function itemStyle(index: number) {
   return transformForOffset(index - centerIndex.value, halfWidth.value, index === hoverIndex.value)
 }
 
+// Element refs for the flight hand-off: the overlay starts from
+// the center item's projected rect.
+const itemRefs = new Map<number, HTMLElement>()
+function setItemRef(el: unknown, index: number) {
+  if (el instanceof HTMLElement) itemRefs.set(index, el)
+  else itemRefs.delete(index)
+}
+function itemRect(index: number) {
+  const el = itemRefs.get(index)
+  if (!el) return undefined
+  const r = el.getBoundingClientRect()
+  return { left: r.left, top: r.top, width: r.width, height: r.height }
+}
+
 function stepBy(delta: number) {
   centerIndex.value = clampIndex(centerIndex.value + delta, props.albums.length)
 }
@@ -99,7 +116,7 @@ function onItemClick(index: number) {
   }
   if (index === centerIndex.value) {
     const album = props.albums[index]
-    if (album) emit('select', album)
+    if (album) emit('select', album, itemRect(index))
   } else {
     centerIndex.value = index
   }
@@ -148,7 +165,7 @@ function onKeydown(event: KeyboardEvent) {
   if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return
   if (event.key === 'ArrowRight') stepBy(1)
   else if (event.key === 'ArrowLeft') stepBy(-1)
-  else if (event.key === 'Enter' && focused.value) emit('select', focused.value)
+  else if (event.key === 'Enter' && focused.value) emit('select', focused.value, itemRect(centerIndex.value))
 }
 
 onMounted(() => {
