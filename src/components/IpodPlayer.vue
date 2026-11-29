@@ -202,6 +202,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { usePlayerStore } from '../store/playerStore'
+import { hasVibrateApi } from '../utils/platform'
 import { useLibraryStore } from '../store/libraryStore'
 import { useSiteStore } from '../store/siteStore'
 import { PLAY_MODE_LABELS } from '../utils/libraryView'
@@ -453,11 +454,18 @@ onUnmounted(() => {
 
 // --- Settings screen ---
 type SettingId = 'playMode' | 'clicker' | 'haptics'
-const settingRows = computed<{ id: SettingId; label: string; value: string }[]>(() => [
-  { id: 'playMode', label: 'Play Mode', value: PLAY_MODE_LABELS[playerStore.playMode] },
-  { id: 'clicker', label: 'Clicker', value: clickerOn.value ? 'On' : 'Off' },
-  { id: 'haptics', label: 'Haptics', value: hapticsOn.value ? 'On' : 'Off' },
-])
+const settingRows = computed<{ id: SettingId; label: string; value: string }[]>(() => {
+  const rows: { id: SettingId; label: string; value: string }[] = [
+    { id: 'playMode', label: 'Play Mode', value: PLAY_MODE_LABELS[playerStore.playMode] },
+    { id: 'clicker', label: 'Clicker', value: clickerOn.value ? 'On' : 'Off' },
+  ]
+  // iOS WebKit has no Vibration API — a Haptics toggle there could
+  // only ever lie, so the row is not offered.
+  if (hasVibrateApi) {
+    rows.push({ id: 'haptics', label: 'Haptics', value: hapticsOn.value ? 'On' : 'Off' })
+  }
+  return rows
+})
 
 function cycleSetting(id: SettingId, dir: number) {
   poke()

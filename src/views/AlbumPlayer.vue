@@ -326,7 +326,8 @@ async function finishExitFlight() {
 // The audio elements live in App.vue (session-level, never
 // routed away — see utils/audioElements for why); this view
 // only borrows them through the shared refs.
-import { audioRef, scratchSoundRef } from '../utils/audioElements';
+import { audioRef, scratchSoundRef } from '../utils/audioElements'
+import { isIOS } from '../utils/platform';
 import { neteaseApi } from '../services/neteaseService'
 import { parseSourceRef, sourceApi } from '../services/sourceService';
 import {
@@ -1146,8 +1147,11 @@ onUnmounted(() => {
 
           <!-- Volume: mute toggle + slider. Writes playerStore.volume,
                the same store the iPod wheel drives; AlbumPlayer's
-               watcher applies it to the audio element. -->
-          <div class="volume-control">
+               watcher applies it to the audio element. Hidden on iOS:
+               WebKit there ignores media volume writes entirely
+               (hardware buttons only), so the control could never
+               do anything. -->
+          <div v-if="!isIOS" class="volume-control">
             <button class="volume-icon" @click="toggleMute" :title="playerStore.volume === 0 ? '取消静音' : '静音'" aria-label="静音切换">
               <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
                 <path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" />
