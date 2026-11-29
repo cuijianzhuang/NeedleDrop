@@ -235,7 +235,10 @@ async function startQrLogin() {
   stopQrPoll()
   neQrHint.value = '正在生成二维码…'
   const data = await run(() => adminApi.neteaseQrKey())
-  if (!data) return
+  if (!data) {
+    neQrHint.value = '二维码生成失败，请重试；仍不行可改用下方 Cookie 登录'
+    return
+  }
   neQrImg.value = await QRCode.toDataURL(data.qrUrl, { width: 216, margin: 1 })
   neQrHint.value = '用网易云音乐 App 扫码登录（VIP 账号即享 VIP 播放）'
   let session = data.session
@@ -263,6 +266,20 @@ async function doNeLogout() {
   neQrImg.value = ''
   await run(() => adminApi.neteaseLogout(), '已退出网易云')
   neAccount.value = null
+}
+
+const neCookie = ref('')
+async function doNeCookieLogin() {
+  const cookie = neCookie.value.trim()
+  if (!cookie) return
+  const data = await run(() => adminApi.neteaseCookieLogin(cookie), '网易云登录成功')
+  if (data) {
+    neAccount.value = data.account
+    neCookie.value = ''
+    stopQrPoll()
+    neQrImg.value = ''
+    neQrHint.value = ''
+  }
 }
 
 const neLink = ref('')
@@ -513,6 +530,13 @@ onMounted(() => {
             <img :src="neQrImg" alt="网易云登录二维码" />
           </div>
           <p v-if="neQrHint" class="hint">{{ neQrHint }}</p>
+          <div class="ne-cookie">
+            <p class="hint">Cookie 登录（扫码不可用时的备用）：浏览器登录 music.163.com 后，开发者工具 → 应用/存储 → Cookie，复制 MUSIC_U 那条的完整 Cookie，或整段 Cookie 粘贴到这里。只存服务器，不下发。</p>
+            <div class="row">
+              <input v-model="neCookie" type="password" class="grow" placeholder="粘贴 Cookie（需含 MUSIC_U）" autocomplete="off" />
+              <button class="primary" :disabled="!neCookie.trim()" @click="doNeCookieLogin">Cookie 登录</button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -713,6 +737,7 @@ button.block { width: 100%; }
 .ne-vip { margin-left: 8px; background: #e52d27; color: #fff; font-size: 11px; font-weight: 700; border-radius: 4px; padding: 1px 6px; }
 .ne-qr { margin-top: 12px; }
 .ne-qr img { width: 216px; height: 216px; border-radius: 12px; }
+.ne-cookie { margin-top: 14px; border-top: 1px solid rgba(128, 128, 140, 0.18); padding-top: 12px; }
 .admin-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
 .admin-fields .wide { grid-column: 1 / -1; }
 label.upload {
@@ -746,6 +771,7 @@ label.upload:hover { background: #2b2b33; }
 .ne-vip { margin-left: 8px; background: #e52d27; color: #fff; font-size: 11px; font-weight: 700; border-radius: 4px; padding: 1px 6px; }
 .ne-qr { margin-top: 12px; }
 .ne-qr img { width: 216px; height: 216px; border-radius: 12px; }
+.ne-cookie { margin-top: 14px; border-top: 1px solid rgba(128, 128, 140, 0.18); padding-top: 12px; }
 .admin-fields { grid-template-columns: 1fr; }
   .admin-head { justify-content: center; }
 }

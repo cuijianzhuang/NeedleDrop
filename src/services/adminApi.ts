@@ -107,6 +107,11 @@ export const adminApi = {
       `/api/admin/netease/qr-check?key=${encodeURIComponent(key)}&session=${encodeURIComponent(session)}`,
     ),
   neteaseAccount: () => call<{ account: NeteaseAccount | null }>('/api/admin/netease/account'),
+  neteaseCookieLogin: (cookie: string) =>
+    call<{ account: NeteaseAccount | null }>('/api/admin/netease/cookie', {
+      method: 'POST',
+      body: JSON.stringify({ cookie }),
+    }),
   neteaseLogout: () => call<{ ok: boolean }>('/api/admin/netease/logout', { method: 'POST' }),
   async upload(file: File): Promise<{ key: string; url: string }> {
     const form = new FormData()

@@ -381,6 +381,20 @@ async function handleAdmin(request: Request, env: Env, path: string): Promise<Re
     const account = await neteaseAccount((await getConfigValue(env, 'netease:cookie')) || '')
     return json(request, { account })
   }
+  if (path === '/api/admin/netease/cookie' && request.method === 'POST') {
+    const body = (await request.json().catch(() => null)) as { cookie?: string } | null
+    const cookie = (body?.cookie || '').trim()
+    if (!cookie || !cookie.includes('MUSIC_U')) {
+      return json(request, { error: 'cookie 里没有 MUSIC_U，可能复制不完整' }, 400)
+    }
+    const account = await neteaseAccount(cookie)
+    if (!account) {
+      return json(request, { error: 'cookie 无效或已过期，重新登录网易云后再复制' }, 400)
+    }
+    await setConfigValue(env, 'netease:cookie', cookie)
+    await audit(env, 'netease.login_cookie')
+    return json(request, { account })
+  }
   if (path === '/api/admin/netease/logout' && request.method === 'POST') {
     await setConfigValue(env, 'netease:cookie', '')
     await audit(env, 'netease.logout')
