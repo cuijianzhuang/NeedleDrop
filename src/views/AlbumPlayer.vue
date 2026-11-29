@@ -944,17 +944,23 @@ onUnmounted(() => {
     :class="{ active: lyricsOpen }"
     @click="lyricsOpen = !lyricsOpen"
   >歌词</button>
-  <aside v-if="lyricsOpen && playerStore.lyricLines.length && !isIpodSkin" ref="lyricsPanel" class="lyrics-panel">
-    <button
-      v-for="(line, index) in playerStore.lyricLines"
-      :key="index"
-      class="lyric-line"
-      :class="{ active: index === activeLine }"
-      @click="seekToLine(line)"
-    >
-      <span>{{ line.text }}</span>
-      <small v-if="line.translation">{{ line.translation }}</small>
-    </button>
+  <aside v-if="lyricsOpen && playerStore.lyricLines.length && !isIpodSkin" class="lyrics-panel">
+    <div class="lyrics-head">
+      <p class="lyrics-title">{{ playerStore.currentSong?.title }}</p>
+      <p class="lyrics-sub">{{ playerStore.currentAlbum?.artist }}<span v-if="playerStore.currentAlbum?.title"> · {{ playerStore.currentAlbum.title }}</span></p>
+    </div>
+    <div ref="lyricsPanel" class="lyrics-scroll">
+      <button
+        v-for="(line, index) in playerStore.lyricLines"
+        :key="index"
+        class="lyric-line"
+        :class="{ active: index === activeLine }"
+        @click="seekToLine(line)"
+      >
+        <span>{{ line.text }}</span>
+        <small v-if="line.translation">{{ line.translation }}</small>
+      </button>
+    </div>
   </aside>
 
   <!-- Needle scratch sound effect -->
@@ -1751,47 +1757,95 @@ onUnmounted(() => {
   right: 18px;
   bottom: 64px;
   z-index: 40;
-  background: rgba(20, 20, 24, 0.82);
-  color: #ececf0;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 999px;
-  padding: 8px 18px;
+  background: linear-gradient(180deg, #2b2b30, #1c1c20);
+  color: #e8e2d4;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  padding: 9px 18px;
   font-size: 14px;
+  letter-spacing: 0.12em;
   cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 6px 18px rgba(0, 0, 0, 0.45);
   backdrop-filter: blur(8px);
+  transition: background 0.2s ease, color 0.2s ease;
 }
-.lyrics-toggle.active { background: #d42a24; border-color: #d42a24; }
+.lyrics-toggle.active { background: #e8e2d4; color: #1c1c20; border-color: #e8e2d4; }
 .lyrics-panel {
   position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: min(380px, 92vw);
+  top: 88px;
+  right: 18px;
+  bottom: 118px;
+  width: min(400px, 92vw);
   z-index: 39;
-  overflow-y: auto;
-  background: rgba(10, 10, 13, 0.9);
-  backdrop-filter: blur(14px);
-  padding: 90px 26px 120px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  box-sizing: border-box;
+  background: linear-gradient(180deg, rgba(26, 26, 31, 0.92), rgba(12, 12, 15, 0.95));
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 14px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(18px);
+  overflow: hidden;
+  animation: lyrics-in 0.25s ease-out;
 }
+@keyframes lyrics-in {
+  from { opacity: 0; transform: translateX(14px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+.lyrics-head {
+  flex: none;
+  padding: 18px 22px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  text-align: center;
+}
+.lyrics-head p { margin: 0; }
+.lyrics-title {
+  font-size: 17px;
+  font-weight: 700;
+  color: #f5eeda;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lyrics-sub {
+  font-size: 12.5px;
+  color: rgba(236, 236, 240, 0.5);
+  margin-top: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lyrics-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 18px 14px 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  box-sizing: border-box;
+  -webkit-mask-image: linear-gradient(180deg, transparent, #000 36px, #000 calc(100% - 36px), transparent);
+  mask-image: linear-gradient(180deg, transparent, #000 36px, #000 calc(100% - 36px), transparent);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+}
+.lyrics-scroll::-webkit-scrollbar { width: 5px; }
+.lyrics-scroll::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.16); border-radius: 3px; }
 .lyric-line {
   background: none;
   border: none;
-  text-align: left;
+  text-align: center;
   cursor: pointer;
-  color: rgba(236, 236, 240, 0.45);
+  color: rgba(236, 236, 240, 0.38);
   font-size: 16px;
-  line-height: 1.45;
-  padding: 0;
+  line-height: 1.5;
+  padding: 7px 12px;
+  border-radius: 10px;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  transition: color 0.25s ease;
+  transition: color 0.3s ease, background 0.3s ease;
 }
-.lyric-line small { font-size: 13px; color: inherit; opacity: 0.75; }
-.lyric-line.active { color: #fff; font-weight: 600; }
-.lyric-line.active span { color: #ff5a52; }
+.lyric-line:hover { background: rgba(255, 255, 255, 0.05); color: rgba(236, 236, 240, 0.75); }
+.lyric-line small { font-size: 13px; color: inherit; opacity: 0.7; line-height: 1.45; }
+.lyric-line.active { color: #fff; background: rgba(255, 255, 255, 0.06); font-weight: 600; }
+.lyric-line.active span { color: #f5eeda; text-shadow: 0 0 18px rgba(245, 238, 218, 0.35); }
 </style>
