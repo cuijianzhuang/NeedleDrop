@@ -7,6 +7,12 @@ import { useLibraryStore } from '@/store/libraryStore';
 import { usePlayerStore, readLastPlayed } from '@/store/playerStore'; // Import the player store
 import { useSiteStore } from '@/store/siteStore';
 import IpodPlayer from '@/components/IpodPlayer.vue';
+import { angleFromCenter, deltaAngle } from '@/utils/ipodWheel';
+import {
+  angleFromMatrix,
+  audioRateFromAngularVelocity,
+  spinDelayForAngle,
+} from '@/utils/recordSpin';
 import { PLAY_MODE_LABELS } from '@/utils/libraryView';
 import type { Album } from '@/services/musicService';
 
@@ -379,6 +385,10 @@ const navigateToAlbumBrowse = () => {
 
 // Handle record click event
 const handleRecordClick = () => {
+  if (suppressRecordClick) {
+    suppressRecordClick = false;
+    return;
+  }
   console.log('[AlbumPlayer] Record clicked, isMobile:', isMobile.value);
   if (isMobile.value) {
     navigateToAlbumBrowse();
@@ -387,6 +397,132 @@ const handleRecordClick = () => {
     handlePlayButtonClick();
   }
 };
+
+// --- Drag-to-spin (Codrops RecordPlayer-style): grab the record and
+// spin/scratch it; the audio rate follows the hand, inertia decays
+// after release, then control hands back to the CSS spin in sync. ---
+const recordEl = ref<HTMLElement | null>(null);
+const manualSpin = ref(false);
+const manualAngle = ref(0);
+const spinDelay = ref(0);
+const recordSpinStyle = computed(
+  () =>
+    ({
+      '--manual-angle': `${manualAngle.value}deg`,
+      '--spin-delay': `${spinDelay.value}s`,
+    }) as Record<string, string>,
+);
+let spinPointer: {
+  cx: number; cy: number; last: number; lastT: number;
+  vel: number; total: number; startedAt: number;
+} | null = null;
+let spinRaf: number | null = null;
+let suppressRecordClick = false;
+
+function stopSpinRaf() {
+  if (spinRaf !== null) cancelAnimationFrame(spinRaf);
+  spinRaf = null;
+}
+
+function handSpinBackToCss() {
+  stopSpinRaf();
+  spinDelay.value = spinDelayForAngle(manualAngle.value);
+  if (audioRef.value) {
+    audioRef.value.playbackRate = 1;
+    audioRef.value.preservesPitch = true;
+  }
+  // Drop manual mode next frame: the CSS animation restarts at
+  // --spin-delay, which is exactly the angle the hand left it at.
+  requestAnimationFrame(() => {
+    manualSpin.value = false;
+  });
+}
+
+function onRecordPointerDown(event: PointerEvent) {
+  if (event.pointerType === 'mouse' && event.button !== 0) return;
+  const el = recordEl.value;
+  if (!el) return;
+  const rect = el.getBoundingClientRect();
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  stopSpinRaf();
+  if (!manualSpin.value) {
+    const label = el.querySelector('.record-album-title');
+    manualAngle.value = label ? angleFromMatrix(getComputedStyle(label).transform) : 0;
+    manualSpin.value = true;
+  }
+  if (audioRef.value) audioRef.value.preservesPitch = false;
+  spinPointer = {
+    cx, cy,
+    last: angleFromCenter(event.clientX, event.clientY, cx, cy),
+    lastT: performance.now(),
+    vel: 0, total: 0, startedAt: performance.now(),
+  };
+  el.setPointerCapture(event.pointerId);
+}
+
+function onRecordPointerMove(event: PointerEvent) {
+  const p = spinPointer;
+  if (!p) return;
+  const now = performance.now();
+  const angle = angleFromCenter(event.clientX, event.clientY, p.cx, p.cy);
+  const d = deltaAngle(p.last, angle);
+  const dt = Math.max(1, now - p.lastT);
+  p.last = angle;
+  p.lastT = now;
+  manualAngle.value += d;
+  p.total += Math.abs(d);
+  p.vel = p.vel * 0.65 + ((d / dt) * 1000) * 0.35;
+  if (playerStore.isPlaying && audioRef.value) {
+    audioRef.value.playbackRate = audioRateFromAngularVelocity(p.vel);
+  }
+}
+
+function onRecordPointerUp() {
+  const p = spinPointer;
+  if (!p) return;
+  spinPointer = null;
+  const wasClick = p.total < 6 && performance.now() - p.startedAt < 300;
+  if (wasClick) {
+    handSpinBackToCss();
+    return; // the click event that follows performs the usual action
+  }
+  suppressRecordClick = true;
+  // Inertia: the disc keeps the hand's velocity and decays; while
+  // playing, once it settles back to LP speed the CSS spin takes over.
+  let vel = p.vel;
+  let lastT = performance.now();
+  const tick = () => {
+    const now = performance.now();
+    const dt = Math.min(50, now - lastT);
+    lastT = now;
+    vel *= Math.exp(-dt / 380);
+    manualAngle.value += (vel * dt) / 1000;
+    if (playerStore.isPlaying) {
+      if (audioRef.value) audioRef.value.playbackRate = audioRateFromAngularVelocity(vel);
+      if (Math.abs(vel) <= 200) {
+        handSpinBackToCss();
+        return;
+      }
+    } else if (Math.abs(vel) < 8) {
+      spinRaf = null;
+      return;
+    }
+    spinRaf = requestAnimationFrame(tick);
+  };
+  spinRaf = requestAnimationFrame(tick);
+}
+
+// If playback starts while the disc sits at a hand-left angle, resume
+// the CSS spin from that angle.
+watch(
+  () => playerStore.isPlaying,
+  (playing) => {
+    if (playing && manualSpin.value && !spinPointer && spinRaf === null) {
+      handSpinBackToCss();
+    }
+  },
+);
 
 // --- Component Lifecycle Hooks ---
 onMounted(() => {
@@ -445,8 +581,18 @@ onUnmounted(() => {
           <div class="player-record" :class="{ 'playing': playerStore.isPlaying }"
                :style="{ '--album-cover-url': `url('${(localCurrentAlbum || currentAlbumFromStore)?.coverSrc}')` }">
             <!-- Record combination container -->
-            <div class="record-container" @click="handleRecordClick">
-              <img src="@/assets/record.svg" alt="Vinyl Record" class="vinyl-svg" />
+            <div
+              class="record-container"
+              ref="recordEl"
+              :class="{ 'manual-spin': manualSpin }"
+              :style="recordSpinStyle"
+              @click="handleRecordClick"
+              @pointerdown="onRecordPointerDown"
+              @pointermove="onRecordPointerMove"
+              @pointerup="onRecordPointerUp"
+              @pointercancel="onRecordPointerUp"
+            >
+              <img src="@/assets/record.svg" alt="Vinyl Record" class="vinyl-svg" draggable="false" />
               <!-- Record label area -->
               <div class="record-album-title">
                 <div class="record-label-top">
@@ -652,7 +798,24 @@ onUnmounted(() => {
   align-items: center;
   /* Remove container's rotation animation */
   cursor: pointer; /* Indicates clickable */
+  touch-action: none; /* Pointer drags spin the record instead of scrolling */
+  user-select: none;
+  -webkit-user-select: none;
   transition: transform 0.2s ease, filter 0.2s ease; /* Add transition effect */
+}
+
+/* Native image dragging would cancel the pointer gesture (pointercancel). */
+.record-container img {
+  -webkit-user-drag: none;
+}
+
+/* Drag-to-spin: while the hand drives the record, the CSS animation
+   is off and the disc follows --manual-angle exactly. */
+.record-container.manual-spin .vinyl-svg,
+.record-container.manual-spin .record-album-title {
+  animation: none;
+  transition: none;
+  transform: rotate(var(--manual-angle, 0deg));
 }
 
 /* Desktop mode vinyl record hover effect */
@@ -686,6 +849,7 @@ onUnmounted(() => {
   padding: 0;
   overflow: hidden;
   animation: rotate 20s linear infinite;
+  animation-delay: var(--spin-delay, 0s);
   animation-play-state: paused;
 }
 
@@ -1158,12 +1322,19 @@ onUnmounted(() => {
     filter: brightness(0.8) contrast(1.2);
     /* Rotate with the record */
     animation: rotate 20s linear infinite;
+    animation-delay: var(--spin-delay, 0s);
     animation-play-state: paused;
   }
-  
+
   /* When the record spins, the cover image spins too */
   .player-record.playing .record-container::after {
     animation-play-state: running;
+  }
+
+  /* Drag-to-spin drives the cover disc too. */
+  .record-container.manual-spin::after {
+    animation: none;
+    transform: rotate(var(--manual-angle, 0deg));
   }
 }
 
