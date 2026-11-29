@@ -219,6 +219,7 @@ async function loadAll() {
   if (a) auditEntries.value = a.entries
   void loadNeAccounts()
   void loadMeting()
+  void loadUmami()
 }
 
 async function doSetup() {
@@ -558,6 +559,47 @@ async function testMeting() {
   }
 }
 
+const umamiUser = ref('')
+const umamiPass = ref('')
+const umamiKey = ref('')
+const umamiHasLogin = ref(false)
+const umamiHasKey = ref(false)
+const umamiBusy = ref(false)
+const umamiResult = ref('')
+async function loadUmami() {
+  const s = await adminApi.umamiStatus().catch(() => null)
+  if (s) {
+    umamiHasLogin.value = s.hasLogin
+    umamiHasKey.value = s.hasApiKey
+  }
+}
+async function saveUmami() {
+  await run(async () => {
+    await adminApi.umamiSave({
+      username: umamiUser.value.trim() || undefined,
+      password: umamiPass.value.trim() || undefined,
+      apiKey: umamiKey.value.trim() || undefined,
+    })
+    if (umamiUser.value.trim() && umamiPass.value.trim()) umamiHasLogin.value = true
+    if (umamiKey.value.trim()) umamiHasKey.value = true
+    umamiUser.value = ''
+    umamiPass.value = ''
+    umamiKey.value = ''
+  }, 'Umami 凭据已保存')
+}
+async function testUmami() {
+  umamiBusy.value = true
+  umamiResult.value = ''
+  try {
+    const r = await adminApi.umamiTest()
+    umamiResult.value = `通了：总访客 ${r.stats.totalVisitors} · 今日 ${r.stats.todayVisitors} · 在线 ${r.stats.activeUsers}`
+  } catch (e) {
+    umamiResult.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    umamiBusy.value = false
+  }
+}
+
 async function importNePreview() {
   const c = nePreview.value
   if (!c || !draft.value) return
@@ -869,6 +911,24 @@ onMounted(() => {
           <ul v-if="metingResults.length" class="meting-results">
             <li v-for="r in metingResults" :key="r.server">{{ SOURCE_LABELS[r.server] ?? r.server }}：{{ r.ok ? `可用（搜索到 ${r.count} 首）` : `失败${r.code ? `（${r.code}）` : ''}` }}</li>
           </ul>
+        </div>
+
+        <!-- Umami footer-stats adapter -->
+        <div class="card ne-account">
+          <h3 class="ne-title"><span class="dot" :class="{ on: umamiHasLogin || umamiHasKey }"></span>页脚统计（Umami 适配）</h3>
+          <p class="hint">页脚的「总访客 / 今日 / 在线」从你的 Umami 读：先把上方字段里的 <b>Umami 脚本地址</b>与<b>站点 ID</b> 填好，再在这里存 Umami 的登录凭据（自建版用账号密码，Umami Cloud 用 API Key），最后把<b>统计接口地址</b>填 <code>/api/stats</code> 并发布一次。凭据只存服务器、绝不下发浏览器。</p>
+          <div class="row">
+            <input v-model="umamiUser" class="grow" autocomplete="off" :placeholder="umamiHasLogin ? 'Umami 账号已保存（留空不改）' : 'Umami 登录账号（自建版）'" />
+          </div>
+          <div class="row">
+            <input v-model="umamiPass" class="grow" type="password" autocomplete="off" placeholder="Umami 登录密码" />
+          </div>
+          <div class="row">
+            <input v-model="umamiKey" class="grow" type="password" autocomplete="off" :placeholder="umamiHasKey ? 'API Key 已保存（留空不改）' : 'API Key（Umami Cloud，可选）'" />
+            <button class="primary" @click="saveUmami">保存</button>
+            <button :disabled="umamiBusy" @click="testUmami">测试连接</button>
+          </div>
+          <p v-if="umamiResult" class="hint">{{ umamiResult }}</p>
         </div>
       </div>
       </div>
