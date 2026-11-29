@@ -1,4 +1,4 @@
-name: Deploy (Worker: frontend + API)
+name: Deploy Worker (frontend + API)
 
 on:
   push:
