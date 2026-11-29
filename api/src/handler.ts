@@ -102,62 +102,6 @@ async function verifyPassword(password: string, stored: string): Promise<boolean
 
 // ------------------------------------------------------------ TOTP
 
-const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
-
-function base32Encode(bytes: Uint8Array): string {
-  let bits = 0
-  let value = 0
-  let out = ''
-  for (const byte of bytes) {
-    value = (value << 8) | byte
-    bits += 8
-    while (bits >= 5) {
-      out += BASE32_ALPHABET[(value >>> (bits - 5)) & 31]
-      bits -= 5
-    }
-  }
-  if (bits > 0) out += BASE32_ALPHABET[(value << (5 - bits)) & 31]
-  return out
-}
-
-function base32Decode(text: string): Uint8Array {
-  const clean = text.toUpperCase().replace(/[^A-Z2-7]/g, '')
-  let bits = 0
-  let value = 0
-  const out: number[] = []
-  for (const char of clean) {
-    value = (value << 5) | BASE32_ALPHABET.indexOf(char)
-    bits += 5
-    if (bits >= 8) {
-      out.push((value >>> (bits - 8)) & 0xff)
-      bits -= 8
-    }
-  }
-  return new Uint8Array(out)
-}
-
-async function totpCode(secret: string, counter: number): Promise<string> {
-  const key = await crypto.subtle.importKey('raw', base32Decode(secret), { name: 'HMAC', hash: 'SHA-1' }, false, ['sign'])
-  const message = new ArrayBuffer(8)
-  const view = new DataView(message)
-  view.setUint32(4, counter)
-  const signature = new Uint8Array(await crypto.subtle.sign('HMAC', key, message))
-  const offset = signature[signature.length - 1] & 0x0f
-  const binary =
-    ((signature[offset] & 0x7f) << 24) |
-    ((signature[offset + 1] & 0xff) << 16) |
-    ((signature[offset + 2] & 0xff) << 8) |
-    (signature[offset + 3] & 0xff)
-  return String(binary % 1_000_000).padStart(6, '0')
-}
-
-async function verifyTotp(secret: string, code: string): Promise<boolean> {
-  const counter = Math.floor(Date.now() / 1000 / 30)
-  for (const drift of [-1, 0, 1]) {
-    if ((await totpCode(secret, counter + drift)) === code) return true
-  }
-  return false
-}
 
 // ---------------------------------------------------------- sessions
 
@@ -330,17 +274,9 @@ async function handleSetup(request: Request, env: Env): Promise<Response> {
   if (!body.password || body.password.length < 10) {
     return json(request, { error: 'password must be at least 10 characters' }, 400)
   }
-  const totpSecret = base32Encode(crypto.getRandomValues(new Uint8Array(20)))
   await setConfigValue(env, 'admin:password_hash', await hashPassword(body.password))
-  await setConfigValue(env, 'admin:totp_secret', totpSecret)
   await audit(env, 'admin.setup')
-  const config = await readPublicConfig(env)
-  const issuer = encodeURIComponent(config.title || 'NeedleDrop')
-  return json(request, {
-    ok: true,
-    totpSecret,
-    otpauthUrl: `otpauth://totp/${issuer}:admin?secret=${totpSecret}&issuer=${issuer}`,
-  })
+  return json(request, { ok: true })
 }
 
 async function handleLogin(request: Request, env: Env): Promise<Response> {
@@ -352,20 +288,15 @@ async function handleLogin(request: Request, env: Env): Promise<Response> {
   if ((fails?.n ?? 0) >= LOGIN_MAX_FAILS) {
     return json(request, { error: 'too many failed attempts, try again later' }, 429)
   }
-  const body = (await request.json().catch(() => ({}))) as { password?: string; totp?: string }
+  // Password-only login (the owner asked to drop the TOTP second
+  // factor); the per-IP rate limit above stays as the brute-force guard.
+  const body = (await request.json().catch(() => ({}))) as { password?: string }
   const hash = await getConfigValue(env, 'admin:password_hash')
-  const secret = await getConfigValue(env, 'admin:totp_secret')
-  const ok =
-    !!hash &&
-    !!secret &&
-    !!body.password &&
-    !!body.totp &&
-    (await verifyPassword(body.password, hash)) &&
-    (await verifyTotp(secret, body.totp))
+  const ok = !!hash && !!body.password && (await verifyPassword(body.password, hash))
   if (!ok) {
     await env.DB.prepare('INSERT INTO login_attempts (ip) VALUES (?)').bind(ip).run()
     await audit(env, 'admin.login_failed', ip)
-    return json(request, { error: 'invalid password or code' }, 401)
+    return json(request, { error: 'invalid password' }, 401)
   }
   await env.DB.prepare('DELETE FROM login_attempts WHERE ip = ?').bind(ip).run()
   await audit(env, 'admin.login', ip)
