@@ -6,6 +6,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useLibraryStore } from '@/store/libraryStore';
 import { usePlayerStore, readLastPlayed } from '@/store/playerStore'; // Import the player store
 import { useSiteStore } from '@/store/siteStore';
+import { resolvePlayerSkin } from '@/config/site';
 import IpodPlayer from '@/components/IpodPlayer.vue';
 import { PLAY_MODE_LABELS } from '@/utils/libraryView';
 import type { Album } from '@/services/musicService';
@@ -27,7 +28,18 @@ const router = useRouter(); // Add router instance
 const libraryStore = useLibraryStore();
 const playerStore = usePlayerStore(); // Get instance of player store
 const siteStore = useSiteStore();
-const isIpodSkin = computed(() => siteStore.config.playerSkin === 'ipod');
+// Mobile viewports always default to the iPod skin (config still wins
+// on larger screens; config 'ipod' shows iPod everywhere).
+const mobileQuery = window.matchMedia('(max-width: 768px)');
+const isMobileViewport = ref(mobileQuery.matches);
+function onMobileQueryChange(event: MediaQueryListEvent) {
+  isMobileViewport.value = event.matches;
+}
+onMounted(() => mobileQuery.addEventListener('change', onMobileQueryChange));
+onUnmounted(() => mobileQuery.removeEventListener('change', onMobileQueryChange));
+const isIpodSkin = computed(
+  () => resolvePlayerSkin(siteStore.config.playerSkin, isMobileViewport.value) === 'ipod',
+);
 
 // Prioritize albumId from props, otherwise use the route parameter
 const albumId = computed(() => props.albumId || route.params.albumId as string);
