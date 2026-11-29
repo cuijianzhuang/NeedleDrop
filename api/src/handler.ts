@@ -8,6 +8,7 @@ import {
   neteaseQrKey,
   neteaseSearch,
   neteaseSongUrl, neteaseSongCover } from './netease'
+import { fetchUmamiStats, type UmamiConfig } from './stats'
 import {
   isMetingServer,
   metingDurationSeconds,
@@ -175,7 +176,7 @@ async function setConfigValue(env: Env, key: string, value: string): Promise<voi
 /** Public site config = site_config rows without the admin: prefix. */
 async function readPublicConfig(env: Env): Promise<Record<string, string>> {
   const { results } = await env.DB.prepare(
-    "SELECT key, value FROM site_config WHERE key NOT LIKE 'admin:%' AND key NOT LIKE 'netease:%' AND key NOT LIKE 'meting:%'",
+    "SELECT key, value FROM site_config WHERE key NOT LIKE 'admin:%' AND key NOT LIKE 'netease:%' AND key NOT LIKE 'meting:%' AND key NOT LIKE 'umami:%'",
   ).all<{ key: string; value: string }>()
   const config: Record<string, string> = {}
   for (const row of results) config[row.key] = row.value
@@ -524,6 +525,37 @@ async function handleAdmin(request: Request, env: Env, path: string): Promise<Re
     await audit(env, 'netease.logout')
     return json(request, { ok: true })
   }
+  if (path === '/api/admin/umami' && request.method === 'GET') {
+    return json(request, {
+      hasApiKey: !!((await getConfigValue(env, 'umami:api_key')) || '').trim(),
+      hasLogin: !!(
+        ((await getConfigValue(env, 'umami:username')) || '').trim() &&
+        ((await getConfigValue(env, 'umami:password')) || '').trim()
+      ),
+    })
+  }
+  if (path === '/api/admin/umami' && request.method === 'POST') {
+    const body = (await request.json().catch(() => null)) as {
+      apiKey?: string
+      username?: string
+      password?: string
+    } | null
+    if (body?.apiKey?.trim()) await setConfigValue(env, 'umami:api_key', body.apiKey.trim())
+    if (body?.username?.trim()) await setConfigValue(env, 'umami:username', body.username.trim())
+    if (body?.password?.trim()) await setConfigValue(env, 'umami:password', body.password.trim())
+    statsCache = null
+    await audit(env, 'umami.config')
+    return json(request, { ok: true })
+  }
+  if (path === '/api/admin/umami/test' && request.method === 'POST') {
+    const cfg = await getUmamiConfig(env)
+    if (!cfg) return json(request, { error: '先填 Umami 脚本地址 + 站点 ID，并保存账号密码或 API Key' }, 400)
+    try {
+      return json(request, { ok: true, stats: await fetchUmamiStats(cfg) })
+    } catch (e) {
+      return json(request, { error: e instanceof Error ? e.message : 'umami request failed' }, 502)
+    }
+  }
   if (path === '/api/admin/meting' && request.method === 'GET') {
     return json(request, {
       url: (await getConfigValue(env, 'metingApiUrl')) || '',
@@ -831,6 +863,44 @@ async function handleNetease(request: Request, env: Env, path: string, url: URL)
  *  QQ / Qishui / Kugou / NetEase), or null when unconfigured.
  *  The URL is a plain config value; the API Token lives under
  *  'meting:token' and is never published. */
+/** Umami connection for the footer-stats adapter: the base URL
+ *  is the origin of the configured script URL; credentials are
+ *  secret site_config keys, never published. */
+async function getUmamiConfig(env: Env): Promise<UmamiConfig | null> {
+  const src = ((await getConfigValue(env, 'umamiSrc')) || '').trim()
+  const websiteId = ((await getConfigValue(env, 'umamiWebsiteId')) || '').trim()
+  if (!src || !websiteId) return null
+  let baseUrl = ''
+  try {
+    baseUrl = new URL(src).origin
+  } catch {
+    return null
+  }
+  const apiKey = ((await getConfigValue(env, 'umami:api_key')) || '').trim()
+  const username = ((await getConfigValue(env, 'umami:username')) || '').trim()
+  const password = ((await getConfigValue(env, 'umami:password')) || '').trim()
+  if (!apiKey && !(username && password)) return null
+  return { baseUrl, websiteId, apiKey, username, password }
+}
+
+// One fetch per isolate per ~55s is plenty: the footer itself
+// refreshes once a minute, and Umami should not be hammered.
+let statsCache: { at: number; body: FooterStatsShape } | null = null
+type FooterStatsShape = { totalVisitors: number; todayVisitors: number; activeUsers: number }
+
+async function handleStats(request: Request, env: Env): Promise<Response> {
+  const cfg = await getUmamiConfig(env)
+  if (!cfg) return json(request, { error: 'umami not configured' }, 503)
+  if (statsCache && Date.now() - statsCache.at < 55_000) return json(request, statsCache.body)
+  try {
+    const body = await fetchUmamiStats(cfg)
+    statsCache = { at: Date.now(), body }
+    return json(request, body)
+  } catch {
+    return json(request, { error: 'umami stats failed' }, 502)
+  }
+}
+
 async function getMetingConfig(env: Env): Promise<MetingConfig | null> {
   const baseUrl = ((await getConfigValue(env, 'metingApiUrl')) || '').trim()
   const token = ((await getConfigValue(env, 'meting:token')) || '').trim()
@@ -1125,6 +1195,9 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
   }
   if (path.startsWith('/api/source/') && request.method === 'GET') {
     return handleSource(request, env, path, url)
+  }
+  if (path === '/api/stats' && request.method === 'GET') {
+    return handleStats(request, env)
   }
   if (path.startsWith('/api/admin/')) return handleAdmin(request, env, path)
 
