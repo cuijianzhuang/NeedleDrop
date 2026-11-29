@@ -119,7 +119,7 @@ function openAlbum(
   // Desktop only: fly the clicked cover into the player (the
   // reference's browseToPlayer hand-off). The player registers
   // its cover rect with the overlay; mobile goes straight in.
-  if (rect && window.innerWidth > 768) startBrowseToPlayer(rect, album.coverSrc)
+  if (rect && window.innerWidth > 768 && window.innerHeight > 500) startBrowseToPlayer(rect, album.coverSrc)
   router.push({
     path: `/album/${album.id}`,
     query: track !== null && track !== undefined ? { track: String(track + 1) } : {},

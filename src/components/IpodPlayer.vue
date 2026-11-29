@@ -208,11 +208,26 @@ function fitShell() {
   const availH = el.clientHeight - parseFloat(s.paddingTop) - parseFloat(s.paddingBottom)
   shellScale.value = Math.min(1, availW / 380, availH / 640)
 }
+// Refit on ANY size change of the wrap: a ResizeObserver catches
+// orientation flips, mobile URL-bar show/hide, split-screen and
+// foldables that a window resize listener alone can miss.
+let shellObserver: ResizeObserver | null = null
 onMounted(() => {
   fitShell()
+  if (wrapRef.value && typeof ResizeObserver !== 'undefined') {
+    shellObserver = new ResizeObserver(() => fitShell())
+    shellObserver.observe(wrapRef.value)
+  }
   window.addEventListener('resize', fitShell)
+  window.visualViewport?.addEventListener('resize', fitShell)
+  // Mobile browser chrome settles after first paint; refit once more.
+  window.setTimeout(fitShell, 350)
 })
-onUnmounted(() => window.removeEventListener('resize', fitShell))
+onUnmounted(() => {
+  shellObserver?.disconnect()
+  window.removeEventListener('resize', fitShell)
+  window.visualViewport?.removeEventListener('resize', fitShell)
+})
 
 const currentLyric = computed(() => {
   const lines = playerStore.lyricLines
@@ -755,6 +770,11 @@ function onCfClickCapture(event: MouseEvent) {
   justify-content: space-between;
   box-sizing: border-box;
   animation: ipod-appear 0.5s ease-out;
+}
+@media (max-height: 560px) {
+  .ipod-wrap {
+    padding: 10px 12px;
+  }
 }
 @keyframes ipod-appear {
   from { opacity: 0; }

@@ -35,8 +35,10 @@ const libraryStore = useLibraryStore();
 const playerStore = usePlayerStore(); // Get instance of player store
 const siteStore = useSiteStore();
 // Mobile viewports always default to the iPod skin (config still wins
-// on larger screens; config 'ipod' shows iPod everywhere).
-const mobileQuery = window.matchMedia('(max-width: 768px)');
+// on larger screens; config 'ipod' shows iPod everywhere). Short
+// screens count as mobile too: a landscape phone is wide but only
+// ~390px tall, where the desktop deck's controls fall off-screen.
+const mobileQuery = window.matchMedia('(max-width: 768px), (max-height: 500px)');
 const isMobileViewport = ref(mobileQuery.matches);
 function onMobileQueryChange(event: MediaQueryListEvent) {
   isMobileViewport.value = event.matches;
