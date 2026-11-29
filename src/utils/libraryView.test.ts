@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Album } from '../services/musicService'
-import { groupAlbumsByArtist, nextIndexOnEnded, searchAlbums } from './libraryView'
+import { groupAlbumsByArtist, nextIndexOnEnded, searchAlbums, searchSongs } from './libraryView'
 
 function album(partial: Partial<Album>): Album {
   return {
@@ -69,5 +69,31 @@ describe('nextIndexOnEnded', () => {
     expect(nextIndexOnEnded('shuffle', 1, 3, () => 0.4)).toBe(2) // floor(1.2)=1 → bumped
     expect(nextIndexOnEnded('shuffle', 1, 3, () => 0)).toBe(0)
     expect(nextIndexOnEnded('shuffle', 0, 1, () => 0)).toBe(0)
+  })
+})
+
+describe('searchSongs', () => {
+  const lib = [
+    album({
+      id: 'a1',
+      songs: [
+        { file: '1', title: 'Love Song', track: 1, src: '/1' },
+        { file: '2', title: 'love me do', track: 2, src: '/2' },
+        { file: '3', title: 'Other', track: 3, src: '/3' },
+      ],
+    }),
+    album({ id: 'a2', songs: [{ file: '4', title: 'LOVE', track: 1, src: '/4' }] }),
+  ]
+  it('returns every matching song across albums, case-insensitive', () => {
+    const hits = searchSongs(lib, 'love')
+    expect(hits.map((h) => h.title)).toEqual(['Love Song', 'love me do', 'LOVE'])
+    expect(hits[1].trackIndex).toBe(1)
+    expect(hits[2].album.id).toBe('a2')
+  })
+  it('empty query returns nothing', () => {
+    expect(searchSongs(lib, '  ')).toEqual([])
+  })
+  it('respects the limit', () => {
+    expect(searchSongs(lib, 'love', 2)).toHaveLength(2)
   })
 })
