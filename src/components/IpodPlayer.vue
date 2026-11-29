@@ -250,10 +250,9 @@ const menuItems = computed<{ id: MenuItemId; label: string }[]>(() => {
     { id: 'coverflow', label: 'Cover Flow' },
     { id: 'albums', label: 'Albums' },
     { id: 'shuffle', label: 'Shuffle Songs' },
-    { id: 'settings', label: 'Settings' },
-    { id: 'about', label: 'About' },
   ]
   if (currentSong.value) items.push({ id: 'now', label: 'Now Playing' })
+  items.push({ id: 'about', label: 'About' }, { id: 'settings', label: 'Settings' })
   return items
 })
 // --- Menu preview: Ken Burns crossfade over the library's covers
@@ -695,12 +694,12 @@ function onCfClickCapture(event: MouseEvent) {
   justify-content: center;
   padding: 84px 12px 64px;
   box-sizing: border-box;
-  background: #050505;
+  background: radial-gradient(120% 90% at 50% 28%, #9d9d9d, #787878 55%, #5a5a5a);
 }
 .ipod {
   width: min(330px, 94vw);
   max-height: 100%;
-  background: linear-gradient(160deg, #2c2c30, #101012 60%);
+  background: linear-gradient(165deg, #3b3b3f, #0a0a0b 55%, #000000);
   border-radius: 34px;
   padding: 18px 18px 22px;
   box-shadow: 0 30px 70px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.15);
