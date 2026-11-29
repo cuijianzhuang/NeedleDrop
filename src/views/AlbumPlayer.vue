@@ -396,7 +396,7 @@ watch(isPlaying, (newIsPlaying) => {
 // --- Volume control (vinyl skin) --------------------------------
 const volumePct = computed(() => Math.round(playerStore.volume * 100));
 const volumeSliderStyle = computed(() => ({
-  background: `linear-gradient(90deg, #e52d27 ${volumePct.value}%, rgba(255, 255, 255, 0.18) ${volumePct.value}%)`,
+  background: `linear-gradient(90deg, #e8e2d4 ${volumePct.value}%, rgba(255, 255, 255, 0.16) ${volumePct.value}%)`,
 }));
 let volumeBeforeMute = 0.8;
 function onVolumeInput(event: Event) {
@@ -794,13 +794,19 @@ onUnmounted(() => {
             </button>
           </div>
 
-          <!-- Play mode toggle: 顺序 / 单曲循环 / 随机 -->
-          <button
-            @click="playerStore.cyclePlayMode"
-            class="play-mode-button"
-            :title="'播放模式：' + PLAY_MODE_LABELS[playerStore.playMode]">
-            {{ PLAY_MODE_LABELS[playerStore.playMode] }}
-          </button>
+          <!-- Play mode toggle: 顺序 / 单曲循环 / 随机. Framed with
+               the same hardware plate as the other controls so it
+               reads as part of the deck, not an overlay pill. -->
+          <div class="mode-container">
+            <img :src="playButtonOuterSvg" class="mode-frame" width="75" height="60" alt="" aria-hidden="true">
+            <button
+              @click="playerStore.cyclePlayMode"
+              class="play-mode-button"
+              :title="'播放模式：' + PLAY_MODE_LABELS[playerStore.playMode]">
+              <span class="mode-caption">MODE</span>
+              <span class="mode-label">{{ PLAY_MODE_LABELS[playerStore.playMode] }}</span>
+            </button>
+          </div>
 
           <!-- Volume: mute toggle + slider. Writes playerStore.volume,
                the same store the iPod wheel drives; AlbumPlayer's
@@ -1274,77 +1280,122 @@ onUnmounted(() => {
   fill: white;
 }
 
-/* Play mode toggle */
+/* Play mode + volume: part of the hardware deck. Both sit on the
+   same dark plates (#232323, rx 5, inner shadow) as the START/STOP
+   and PREV/NEXT frames instead of floating pills. */
+.mode-container {
+  position: relative;
+  width: 75px;
+  height: 60px;
+  margin: 0 15px;
+  align-self: flex-end;
+  flex: none;
+}
+.mode-frame {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+.play-mode-button {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  color: #e8e2d4;
+  transition: opacity 0.2s ease;
+}
+.play-mode-button:hover { opacity: 0.88; }
+.play-mode-button:active { transform: translateY(1px); }
+.mode-caption {
+  font-size: 8px;
+  letter-spacing: 0.22em;
+  color: rgba(232, 226, 212, 0.55);
+  margin-left: 0.22em;
+}
+.mode-label {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
 .volume-control {
   align-self: flex-end;
   display: flex;
   align-items: center;
-  gap: 9px;
-  margin: 0 6px;
-  padding: 7px 13px;
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.35);
-  color: #eee;
+  gap: 10px;
+  height: 60px;
+  margin: 0 15px;
+  padding: 0 14px;
+  box-sizing: border-box;
+  border-radius: 5px;
+  background: #232323;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.75), inset 0 -1px 0 rgba(255, 255, 255, 0.08), 0 1px 3px rgba(0, 0, 0, 0.4);
+  color: #e8e2d4;
 }
 .volume-icon {
   display: flex;
   align-items: center;
   background: none;
   border: none;
-  color: #eee;
+  color: #e8e2d4;
   cursor: pointer;
   padding: 2px;
 }
 .volume-icon:hover { color: #fff; }
+/* Mixer-style linear fader: a rectangular metal slider with a
+   centre notch, not a round web thumb. */
 .volume-slider {
   -webkit-appearance: none;
   appearance: none;
   width: 110px;
   height: 4px;
-  border-radius: 999px;
+  border-radius: 2px;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.8);
   outline: none;
   cursor: pointer;
 }
 .volume-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: #f2ede6;
-  border: 1px solid rgba(0, 0, 0, 0.4);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  width: 13px;
+  height: 24px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #c9c9c9 0%, #f4f4f4 42%, #5a5a5a 50%, #f4f4f4 58%, #b5b5b5 100%);
+  border: 1px solid rgba(0, 0, 0, 0.65);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.55);
 }
 .volume-slider::-moz-range-thumb {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: #f2ede6;
-  border: 1px solid rgba(0, 0, 0, 0.4);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  width: 13px;
+  height: 24px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #c9c9c9 0%, #f4f4f4 42%, #5a5a5a 50%, #f4f4f4 58%, #b5b5b5 100%);
+  border: 1px solid rgba(0, 0, 0, 0.65);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.55);
 }
-.volume-pct { font-size: 0.75rem; color: #cfc9c0; min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
+.volume-pct {
+  font-family: 'WenQuanYiBitmapSong', monospace;
+  font-size: 0.78rem;
+  color: #e8e2d4;
+  min-width: 36px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
 
 .now-lyric-slot { min-height: 52px; display: flex; align-items: flex-start; justify-content: center; margin-top: 16px; }
 .now-lyric { text-align: center; font-family: 'WenQuanYiBitmapSong', monospace; color: #f5eeda; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.55); }
 .now-lyric p { font-size: 1.02rem; line-height: 1.5; }
 .now-lyric small { display: block; font-size: 0.82rem; color: rgba(245, 238, 218, 0.72); margin-top: 2px; }
 
-.play-mode-button {
-  align-self: flex-end;
-  margin: 0 6px;
-  padding: 6px 10px;
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.35);
-  color: #eee;
-  font-size: 0.78rem;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.play-mode-button:hover {
-  border-color: rgba(255, 255, 255, 0.7);
-}
 
 /* Navigation buttons container */
 .nav-buttons-container {
