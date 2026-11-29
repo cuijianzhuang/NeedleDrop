@@ -229,15 +229,24 @@ async function buildLibrarySnapshot(env: Env): Promise<unknown> {
       .bind(album.id)
       .all<Record<string, unknown>>()
     const folder = String(album.folder || '')
+    const artist = String(album.artist || '')
     const coverImage = String(album.cover_key || '')
+    // Media refs are composed as ${R2_PUBLIC_URL}/<artist>/<folder>/<file>
+    // — the layout the bundled library and the media bucket both use.
+    // Composing from folder alone (the original bug) dropped the artist
+    // segment and broke every published cover and song.
+    const compose = (file: string) =>
+      isAbsoluteRef(file)
+        ? file
+        : `\${R2_PUBLIC_URL}/${[artist, folder, file].filter(Boolean).join('/')}`
     out.push({
       id: String(album.id),
       folder,
-      artist: String(album.artist || ''),
+      artist,
       title: String(album.title || ''),
       year: String(album.year || ''),
       coverImage,
-      coverSrc: isAbsoluteRef(coverImage) ? coverImage : `\${R2_PUBLIC_URL}/${folder}/${coverImage}`,
+      coverSrc: compose(coverImage),
       tracks: tracks.length,
       songs: tracks.map((track) => {
         const file = String(track.file_key || '')
@@ -245,7 +254,7 @@ async function buildLibrarySnapshot(env: Env): Promise<unknown> {
           file,
           title: String(track.title || ''),
           track: Number(track.track_no) || 0,
-          src: isAbsoluteRef(file) ? file : `\${R2_PUBLIC_URL}/${folder}/${file}`,
+          src: compose(file),
         }
       }),
     })

@@ -1,5 +1,5 @@
 <template>
-  <div class="ipod-wrap" @pointerdown="poke">
+  <div class="ipod-wrap" @pointerdown="poke" @wheel="onMouseWheel">
     <div class="ipod">
       <!-- Screen -->
       <div class="ipod-screen">
@@ -40,7 +40,14 @@
 
         <!-- Album list -->
         <div v-else-if="screen === 'coverflow'" class="ipod-coverflow">
-          <div class="ipod-cf-stage">
+          <div
+            class="ipod-cf-stage"
+            @pointerdown="onCfPointerDown"
+            @pointermove="onCfPointerMove"
+            @pointerup="onCfPointerUp"
+            @pointercancel="onCfPointerUp"
+            @click.capture="onCfClickCapture"
+          >
             <div
               v-for="entry in cfWindow"
               :key="entry.album.id"
@@ -161,6 +168,7 @@
         @pointermove="onWheelPointerMove"
         @pointerup="onWheelPointerUp"
         @pointercancel="onWheelPointerUp"
+        @click.capture="onWheelClickCapture"
       >
         <button class="wheel-zone zone-menu" @click.stop="onMenu">MENU</button>
         <button class="wheel-zone zone-prev" @click.stop="onPrev" aria-label="Previous">⏮</button>
@@ -576,18 +584,31 @@ function wheelCenter() {
   return { cx: rect.left + rect.width / 2, cy: rect.top + rect.height / 2, r: rect.width / 2 }
 }
 
+let dragActive = false
+let suppressWheelClick = false
+
 function onWheelPointerDown(event: PointerEvent) {
-  // Zone/center buttons handle their own clicks; capturing the pointer on
-  // the wheel would retarget their click events and swallow them.
-  if ((event.target as HTMLElement).closest('button')) return
-  const { cx, cy, r } = wheelCenter()
-  const dist = Math.hypot(event.clientX - cx, event.clientY - cy)
-  // Only the ring drags; the inner 42% is the center button / zones area.
-  if (dist < r * 0.42) return
+  // A drag may start anywhere on the wheel except the center button
+  // (which is click-only, like a real iPod). Previously any press that
+  // landed on a zone button — MENU/prev/next/play, i.e. most natural
+  // grab points — silently never started a drag, so the wheel felt
+  // unscrollable. Now the press only becomes a drag once it moves past
+  // a threshold; a stationary press still clicks the zone.
+  if ((event.target as HTMLElement).closest('.wheel-center')) return
+  const { cx, cy } = wheelCenter()
   dragAngle = angleFromCenter(event.clientX, event.clientY, cx, cy)
   dragTotal = 0
+  dragActive = false
   dragStartVolume = playerStore.volume
-  ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+}
+
+function onWheelClickCapture(event: MouseEvent) {
+  // The pointerup of a real drag is followed by a click on whatever zone
+  // sits under the pointer — swallow that one click.
+  if (!suppressWheelClick) return
+  suppressWheelClick = false
+  event.stopPropagation()
+  event.preventDefault()
 }
 
 function onWheelPointerMove(event: PointerEvent) {
@@ -596,6 +617,11 @@ function onWheelPointerMove(event: PointerEvent) {
   const angle = angleFromCenter(event.clientX, event.clientY, cx, cy)
   dragTotal += deltaAngle(dragAngle, angle)
   dragAngle = angle
+  if (!dragActive) {
+    // Ignore press jitter; only a deliberate rotation starts scrolling.
+    if (Math.abs(dragTotal) < 10) return
+    dragActive = true
+  }
   if (screen.value !== 'now') {
     // In menus/lists the ring scrolls the selection, one step per ~28°.
     while (dragTotal >= 28) { moveSelection(1); dragTotal -= 28 }
@@ -611,7 +637,52 @@ function onWheelPointerMove(event: PointerEvent) {
 }
 
 function onWheelPointerUp() {
+  if (dragActive) {
+    suppressWheelClick = true
+    // The click may occasionally not follow (release outside); do not
+    // let the flag eat a later genuine click.
+    setTimeout(() => (suppressWheelClick = false), 350)
+  }
   dragAngle = null
+  dragActive = false
+}
+
+// --- Mouse wheel over the iPod (desktop users reach for it first) ----
+let wheelAccum = 0
+function onMouseWheel(event: WheelEvent) {
+  if (screen.value === 'now') return
+  const delta = Math.abs(event.deltaY) > Math.abs(event.deltaX) ? event.deltaY : event.deltaX
+  wheelAccum += delta
+  while (wheelAccum >= 50) { moveSelection(1); wheelAccum -= 50 }
+  while (wheelAccum <= -50) { moveSelection(-1); wheelAccum += 50 }
+}
+
+// --- Drag across the Cover Flow covers -------------------------------
+let cfDrag: { startX: number; lastX: number; moved: boolean } | null = null
+let suppressCfClick = false
+
+function onCfPointerDown(event: PointerEvent) {
+  cfDrag = { startX: event.clientX, lastX: event.clientX, moved: false }
+}
+function onCfPointerMove(event: PointerEvent) {
+  if (!cfDrag) return
+  if (Math.abs(event.clientX - cfDrag.startX) > 6) cfDrag.moved = true
+  // One album per 45px of horizontal travel.
+  while (event.clientX - cfDrag.lastX <= -45) { moveSelection(1); cfDrag.lastX -= 45 }
+  while (event.clientX - cfDrag.lastX >= 45) { moveSelection(-1); cfDrag.lastX += 45 }
+}
+function onCfPointerUp() {
+  if (cfDrag?.moved) {
+    suppressCfClick = true
+    setTimeout(() => (suppressCfClick = false), 350)
+  }
+  cfDrag = null
+}
+function onCfClickCapture(event: MouseEvent) {
+  if (!suppressCfClick) return
+  suppressCfClick = false
+  event.stopPropagation()
+  event.preventDefault()
 }
 </script>
 
