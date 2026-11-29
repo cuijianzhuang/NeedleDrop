@@ -171,10 +171,12 @@ body.ipod-mode .title-container {
 /* Title styles */
 .title-container h1 {
   color: #FFFFFF;
-  font-size: 30px;
-  font-family: 'Noto Serif SC', serif;
-  font-weight: 600;
-  letter-spacing: 0.08em;
+  font-size: 32px;
+  /* The reference's title face: LXGW WenKai (calligraphic kai) —
+     the "artistic lettering" look — at its 32px size. */
+  font-family: 'LXGW WenKai TC', 'LXGW WenKai', serif;
+  font-weight: 400;
+  letter-spacing: 0;
   line-height: 40px;
   margin: 30px 0;
   padding: 0;
