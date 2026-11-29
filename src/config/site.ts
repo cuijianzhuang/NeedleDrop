@@ -22,6 +22,10 @@ export interface SiteConfig {
   /** NetEase Cloud Music integration (search / import / playback via
    *  the Worker's /api/netease adapter). On unless explicitly off. */
   neteaseEnabled: boolean
+  /** Base URL of the owner's OpenMusic-Meting-API deployment
+   *  (QQ / Qishui / Kugou sources). Empty = sources off; the
+   *  API Token itself is a server-side secret, never here. */
+  metingApiUrl: string
   /** Base URL of the backend API. Empty (default) = same origin: the
    *  API runs as Pages Functions inside this very deployment. Set it
    *  only to point at a separately deployed API. */
@@ -43,6 +47,7 @@ export const SITE_DEFAULTS: SiteConfig = {
   playerSkin: 'vinyl',
   wheelColor: '#e52d27',
   neteaseEnabled: true,
+  metingApiUrl: '',
   apiBaseUrl: '',
 }
 
@@ -84,6 +89,7 @@ export function mergeSiteConfig(
   merged.baseUrl = merged.baseUrl.replace(/\/+$/, '')
   merged.mediaBaseUrl = merged.mediaBaseUrl.replace(/\/+$/, '')
   merged.apiBaseUrl = merged.apiBaseUrl.replace(/\/+$/, '')
+  merged.metingApiUrl = merged.metingApiUrl.replace(/\/+$/, '')
   return merged
 }
 
