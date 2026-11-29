@@ -1,6 +1,6 @@
 <template>
   <div class="ipod-wrap" ref="wrapRef" @pointerdown="poke" @wheel="onMouseWheel">
-    <div class="ipod" :style="{ transform: `scale(${shellScale})` }">
+    <div class="ipod" :style="{ scale: shellScale }">
       <!-- Screen -->
       <div class="ipod-screen">
         <div class="ipod-statusbar">
@@ -11,8 +11,18 @@
           </span>
         </div>
 
+        <!-- View stack: screens slide like the reference's layers
+             (push = in from the right, back = out to the right). -->
+        <div class="ipod-view-stack">
+          <div
+            v-for="layer in navLayers"
+            :key="layer.key"
+            class="ipod-layer"
+            :class="layer.cls"
+            :style="{ zIndex: layer.z }"
+          >
         <!-- Main menu (like the reference iPod): list left, artwork right -->
-        <div v-if="screen === 'menu'" class="ipod-menu">
+        <div v-if="layer.screen === 'menu'" class="ipod-menu">
           <div class="ipod-menu-list">
             <div
               v-for="(item, idx) in menuItems"
@@ -39,7 +49,7 @@
         </div>
 
         <!-- Album list -->
-        <div v-else-if="screen === 'coverflow'" class="ipod-coverflow">
+        <div v-if="layer.screen === 'coverflow'" class="ipod-coverflow">
           <div
             class="ipod-cf-stage"
             @pointerdown="onCfPointerDown"
@@ -65,7 +75,7 @@
           </div>
         </div>
 
-        <div v-else-if="screen === 'albums'" ref="listEl" class="ipod-list">
+        <div v-if="layer.screen === 'albums'" ref="listEl" class="ipod-list">
           <div
             v-for="(a, idx) in allAlbums"
             :key="a.id"
@@ -79,7 +89,7 @@
         </div>
 
         <!-- About -->
-        <div v-else-if="screen === 'about'" class="ipod-about">
+        <div v-if="layer.screen === 'about'" class="ipod-about">
           <p class="ipod-about-title">{{ siteStore.title }}</p>
           <p v-if="siteStore.config.description" class="ipod-about-line">{{ siteStore.config.description }}</p>
           <p class="ipod-about-line">{{ allAlbums.length }} albums · {{ totalTracks }} songs</p>
@@ -87,7 +97,7 @@
         </div>
 
         <!-- Settings (ipod-classic-js reference): play mode, clicker, haptics -->
-        <div v-else-if="screen === 'settings'" class="ipod-list">
+        <div v-if="layer.screen === 'settings'" class="ipod-list">
           <div
             v-for="(row, idx) in settingRows"
             :key="row.id"
@@ -101,7 +111,7 @@
         </div>
 
         <!-- Track list mode (center button toggles) -->
-        <div v-else-if="screen === 'tracks'" ref="listEl" class="ipod-list">
+        <div v-if="layer.screen === 'tracks'" ref="listEl" class="ipod-list">
           <div
             v-for="(song, idx) in songs"
             :key="song.track"
@@ -116,7 +126,7 @@
         </div>
 
         <!-- Now playing mode -->
-        <div v-else-if="screen === 'now'" class="ipod-now" :class="{ 'has-lyric': !!currentLyric }">
+        <div v-if="layer.screen === 'now'" class="ipod-now" :class="{ 'has-lyric': !!currentLyric }">
           <div class="ipod-cover-wrap">
             <img
               v-if="album"
@@ -145,13 +155,13 @@
         </div>
 
         <!-- Current lyric line (synced; NetEase tracks) -->
-        <div v-if="screen === 'now' && currentLyric" class="ipod-lyric">
+        <div v-if="layer.screen === 'now' && currentLyric" class="ipod-lyric">
           <p class="ipod-lyric-text">{{ currentLyric.text }}</p>
           <p v-if="currentLyric.translation" class="ipod-lyric-trans">{{ currentLyric.translation }}</p>
         </div>
 
         <!-- Bottom bar (Now Playing only): volume while adjusting, progress otherwise -->
-        <div v-if="screen === 'now'" class="ipod-bottombar">
+        <div v-if="layer.screen === 'now'" class="ipod-bottombar">
           <template v-if="adjustingVolume">
             <span class="ipod-bar-mark">−</span>
             <div class="ipod-bar"><div class="ipod-bar-fill volume" :style="{ width: volumePct }"></div></div>
@@ -162,6 +172,8 @@
             <div class="ipod-bar"><div class="ipod-bar-fill" :style="{ width: progressPct }"></div></div>
             <span class="ipod-bar-time">-{{ remaining }}</span>
           </template>
+        </div>
+          </div>
         </div>
       </div>
 
@@ -272,6 +284,45 @@ const volumePct = computed(() => `${Math.round(playerStore.volume * 100)}%`)
 // --- Screen state machine: now ⇄ menu → albums / about / tracks ---
 type Screen = 'now' | 'menu' | 'tracks' | 'albums' | 'about' | 'coverflow' | 'settings'
 const screen = ref<Screen>('now')
+
+// --- Screen navigation layers (the reference's view stack) ------
+// Every screen change renders two layers for 300ms: forward pushes
+// slide the new screen in from the right over the old one; going
+// back slides the top screen out to the right while the revealed
+// screen eases back from -100%. Depth decides the direction.
+interface NavLayer { key: number; screen: Screen; cls: string; z: number }
+const SCREEN_DEPTH: Record<Screen, number> = {
+  menu: 0, coverflow: 1, albums: 1, about: 1, settings: 1, tracks: 2, now: 2,
+}
+const navLayers = ref<NavLayer[]>([{ key: 0, screen: screen.value, cls: 'is-current', z: 1 }])
+let navKey = 1
+let navToken = 0
+watch(screen, (to, from) => {
+  if (to === from) return
+  const diff = SCREEN_DEPTH[to] - SCREEN_DEPTH[from]
+  const forward = diff > 0 || (diff === 0 && to === 'now')
+  const token = ++navToken
+  if (forward) {
+    navLayers.value = [
+      { key: navKey++, screen: from, cls: 'is-parked', z: 1 },
+      { key: navKey++, screen: to, cls: 'slide-in', z: 2 },
+    ]
+  } else {
+    navLayers.value = [
+      { key: navKey++, screen: to, cls: 'enter-from-left', z: 1 },
+      { key: navKey++, screen: from, cls: 'slide-out', z: 2 },
+    ]
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (token !== navToken) return
+      const l = navLayers.value.find((x) => x.cls === 'enter-from-left')
+      if (l) l.cls = 'is-current'
+    }))
+  }
+  window.setTimeout(() => {
+    if (token !== navToken) return
+    navLayers.value = [{ key: navKey++, screen: to, cls: 'is-current', z: 1 }]
+  }, 320)
+})
 const listIndex = ref(0)
 const menuIndex = ref(0)
 const albumsIndex = ref(0)
@@ -777,8 +828,8 @@ function onCfClickCapture(event: MouseEvent) {
   }
 }
 @keyframes ipod-appear {
-  from { opacity: 0; }
-  to { opacity: 1; }
+  from { opacity: 0; transform: scale(0.9); }
+  to { opacity: 1; transform: scale(1); }
 }
 .ipod-screen {
   width: 100%;
@@ -857,6 +908,33 @@ function onCfClickCapture(event: MouseEvent) {
   display: flex;
   min-height: 0;
 }
+.ipod-view-stack {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.ipod-layer {
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  display: flex;
+  flex-direction: column;
+  transition: transform 0.3s ease;
+}
+.ipod-layer.is-parked { transform: translateX(-100%); }
+.ipod-layer.enter-from-left { transform: translateX(-100%); }
+.ipod-layer.slide-in { animation: ipod-slide-in 0.3s ease forwards; }
+.ipod-layer.slide-out { animation: ipod-slide-out 0.3s ease forwards; }
+@keyframes ipod-slide-in {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+@keyframes ipod-slide-out {
+  from { transform: translateX(0); }
+  to { transform: translateX(100%); }
+}
+
 /* In-iPod Cover Flow: the classic white screen. */
 .ipod-coverflow {
   height: 100%;
@@ -960,18 +1038,21 @@ function onCfClickCapture(event: MouseEvent) {
   height: 100%;
   object-fit: cover;
   opacity: 0;
-  transition: opacity 0.9s ease;
+  transition: opacity 1s ease-in-out;
 }
 .ipod-menu-art-img.active {
   opacity: 1;
-  animation: ipod-kenburns 7s ease-out forwards;
+  animation: ipod-kenburns 12s ease-in-out infinite;
 }
 @keyframes ipod-kenburns {
-  from {
-    transform: scale(1) translateX(0);
+  0% {
+    transform: scale(1) translate(0, 0);
   }
-  to {
-    transform: scale(1.14) translateX(2.5%);
+  50% {
+    transform: scale(1.1) translate(-2%, -2%);
+  }
+  100% {
+    transform: scale(1) translate(0, 0);
   }
 }
 
@@ -1157,7 +1238,7 @@ function onCfClickCapture(event: MouseEvent) {
   height: 100%;
   background: linear-gradient(180deg, #7ec0f8, #3d9ae8 30%, #1a75cf 70%, #0d5aa8);
   border-radius: 1px;
-  transition: width 0.2s linear;
+  transition: width 0.1s;
 }
 .ipod-bar-fill.volume {
   background: linear-gradient(180deg, #f2f2f2, #a8a8ae);
