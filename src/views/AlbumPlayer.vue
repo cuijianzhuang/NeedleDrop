@@ -1290,6 +1290,14 @@ onUnmounted(() => {
   height: 380px;
   filter: drop-shadow(-15px 10px 20px rgba(0, 0, 0, 0.8)); /* Add double shadow effect */
   transition: transform 0.2s ease, filter 0.2s ease; /* Add transition effect */
+  /* The disc itself turns — it previously had no animation
+     at all, so only the label spun and the grooves/sheen
+     sat still. Same 20s cycle, same --spin-delay phase
+     hand-off as the label, so the two stay in lockstep
+     (including after a drag-to-spin release). */
+  animation: rotate 20s linear infinite;
+  animation-delay: var(--spin-delay, 0s);
+  animation-play-state: paused;
 }
 
 /* Record label area styles */
@@ -1368,7 +1376,8 @@ onUnmounted(() => {
 }
 
 /* Control rotation animation of the record label area */
-.player-record.playing .record-album-title {
+.player-record.playing .record-album-title,
+.player-record.playing .vinyl-svg {
   animation-play-state: running;
 }
 
