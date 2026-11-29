@@ -495,7 +495,12 @@ function cfStyle(offset: number) {
     transform:
       offset === 0
         ? 'translateX(0) translateZ(30px)'
-        : `translateX(${offset * 52}%) translateZ(${-abs * 42}px) rotateY(${-sign * 58}deg)`,
+        : // Reference geometry: a tight 38%-of-cover step and a steep
+          // 68° turn, so side covers tuck behind the centre cover as
+          // narrow slivers and the outer ones bleed off the screen
+          // edges. The old 52% step at 58° left white gaps and the
+          // sides read as flat posters in a row.
+          `translateX(${offset * 38}%) translateZ(${-abs * 14}px) rotateY(${-sign * 68}deg)`,
     zIndex: 10 - abs,
     opacity: abs > 3 ? 0 : 1,
   }
@@ -952,7 +957,7 @@ function onCfClickCapture(event: MouseEvent) {
 .ipod-cf-stage {
   position: relative;
   flex: 1;
-  perspective: 520px;
+  perspective: 600px;
   transform-style: preserve-3d;
   overflow: hidden;
 }
