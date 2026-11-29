@@ -6,7 +6,7 @@
         <div class="ipod-statusbar">
           <span class="ipod-status-title">{{ statusTitle }}</span>
           <span class="ipod-status-icons">
-            <span v-if="screen === 'now'">{{ playerStore.isPlaying ? '▶' : '❚❚' }}</span>
+            <span v-if="screen === 'now' || screen === 'coverflow'">{{ playerStore.isPlaying ? '▶' : '❚❚' }}</span>
             <span class="ipod-battery" aria-hidden="true"></span>
           </span>
         </div>
@@ -35,6 +35,25 @@
         </div>
 
         <!-- Album list -->
+        <div v-else-if="screen === 'coverflow'" class="ipod-coverflow">
+          <div class="ipod-cf-stage">
+            <div
+              v-for="entry in cfWindow"
+              :key="entry.album.id"
+              class="ipod-cf-item"
+              :style="cfStyle(entry.offset)"
+              @click="entry.offset === 0 ? onCenter() : (cfIndex += entry.offset)"
+            >
+              <img :src="entry.album.coverSrc" :alt="entry.album.title" draggable="false" />
+              <img class="ipod-cf-reflection" :src="entry.album.coverSrc" alt="" draggable="false" />
+            </div>
+          </div>
+          <div class="ipod-cf-caption">
+            <div class="ipod-cf-title">{{ cfAlbum?.title }}</div>
+            <div class="ipod-cf-year">{{ cfAlbum?.year }}</div>
+          </div>
+        </div>
+
         <div v-else-if="screen === 'albums'" ref="listEl" class="ipod-list">
           <div
             v-for="(a, idx) in allAlbums"
@@ -178,11 +197,12 @@ const remaining = computed(() => {
 const volumePct = computed(() => `${Math.round(playerStore.volume * 100)}%`)
 
 // --- Screen state machine: now ⇄ menu → albums / about / tracks ---
-type Screen = 'now' | 'menu' | 'tracks' | 'albums' | 'about'
+type Screen = 'now' | 'menu' | 'tracks' | 'albums' | 'about' | 'coverflow'
 const screen = ref<Screen>('now')
 const listIndex = ref(0)
 const menuIndex = ref(0)
 const albumsIndex = ref(0)
+const cfIndex = ref(0)
 const listEl = ref<HTMLElement | null>(null)
 
 const statusTitle = computed(() => {
@@ -191,6 +211,7 @@ const statusTitle = computed(() => {
     case 'tracks': return album.value?.title ?? 'Songs'
     case 'albums': return 'Albums'
     case 'about': return 'About'
+    case 'coverflow': return 'Cover Flow'
     default: return 'Now Playing'
   }
 })
@@ -209,6 +230,27 @@ const menuItems = computed<{ id: MenuItemId; label: string }[]>(() => {
 const menuPreview = computed(
   () => album.value?.coverSrc ?? allAlbums.value[0]?.coverSrc ?? '',
 )
+
+// --- In-iPod Cover Flow (white screen, like the reference) ---
+const cfAlbum = computed(() => allAlbums.value[cfIndex.value] ?? null)
+const cfWindow = computed(() =>
+  allAlbums.value
+    .map((a, i) => ({ album: a, offset: i - cfIndex.value }))
+    .filter((entry) => Math.abs(entry.offset) <= 4),
+)
+
+function cfStyle(offset: number) {
+  const abs = Math.abs(offset)
+  const sign = Math.sign(offset)
+  return {
+    transform:
+      offset === 0
+        ? 'translateX(0) translateZ(30px)'
+        : `translateX(${offset * 52}%) translateZ(${-abs * 42}px) rotateY(${-sign * 58}deg)`,
+    zIndex: 10 - abs,
+    opacity: abs > 3 ? 0 : 1,
+  }
+}
 
 watch(screen, (s) => {
   if (s === 'tracks') listIndex.value = Math.max(0, playerStore.currentTrackIndex)
@@ -245,9 +287,14 @@ function openAlbumAt(idx: number) {
 
 function activateMenuItem(id: MenuItemId) {
   switch (id) {
-    case 'coverflow':
-      router.push('/')
+    case 'coverflow': {
+      // The reference iPod has its own Cover Flow screen (white UI);
+      // it does not leave the player.
+      const idx = allAlbums.value.findIndex((a) => a.id === album.value?.id)
+      cfIndex.value = idx >= 0 ? idx : 0
+      screen.value = 'coverflow'
       break
+    }
     case 'albums':
       screen.value = 'albums'
       scrollSelectedIntoView()
@@ -279,6 +326,19 @@ function onCenter() {
       screen.value = 'tracks'
       scrollSelectedIntoView()
       break
+    case 'coverflow': {
+      const target = allAlbums.value[cfIndex.value]
+      if (!target) break
+      if (target.id !== album.value?.id) {
+        playerStore.loadAlbum(target)
+        router.replace(`/album/${target.id}`)
+      }
+      playerStore.selectTrack(0)
+      playerStore.play()
+      playerStore.saveLastPlayed()
+      screen.value = 'now'
+      break
+    }
     case 'tracks':
       chooseTrack(listIndex.value)
       break
@@ -310,6 +370,10 @@ function moveSelection(dir: number) {
     const n = allAlbums.value.length
     if (n > 0) albumsIndex.value = (albumsIndex.value + dir + n) % n
     scrollSelectedIntoView()
+  } else if (screen.value === 'coverflow') {
+    // Cover Flow clamps at both ends instead of wrapping.
+    const n = allAlbums.value.length
+    if (n > 0) cfIndex.value = Math.min(n - 1, Math.max(0, cfIndex.value + dir))
   }
 }
 
@@ -460,6 +524,68 @@ function onWheelPointerUp() {
   display: flex;
   min-height: 0;
 }
+/* In-iPod Cover Flow: the classic white screen. */
+.ipod-coverflow {
+  height: 100%;
+  background: #fff;
+  color: #111;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.ipod-cf-stage {
+  position: relative;
+  flex: 1;
+  perspective: 520px;
+  transform-style: preserve-3d;
+  overflow: hidden;
+}
+.ipod-cf-item {
+  position: absolute;
+  left: 50%;
+  top: 7%;
+  width: 41%;
+  aspect-ratio: 1;
+  margin-left: -20.5%;
+  transition: transform 0.32s ease, opacity 0.32s ease;
+  cursor: pointer;
+}
+.ipod-cf-item img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  display: block;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+}
+.ipod-cf-item .ipod-cf-reflection {
+  height: 36%;
+  aspect-ratio: auto;
+  object-fit: cover;
+  object-position: top;
+  transform: scaleY(-1);
+  margin-top: 3px;
+  opacity: 0.45;
+  box-shadow: none;
+  -webkit-mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.75), transparent 78%);
+  mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.75), transparent 78%);
+}
+.ipod-cf-caption {
+  text-align: center;
+  padding: 2px 8px 12px;
+}
+.ipod-cf-title {
+  font-weight: 700;
+  font-size: 0.95rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ipod-cf-year {
+  color: #6d6d72;
+  font-size: 0.8rem;
+  margin-top: 2px;
+}
+
 .ipod-menu-list {
   flex: 0.95;
   padding: 4px 0;
