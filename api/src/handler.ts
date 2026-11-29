@@ -1,6 +1,7 @@
 import {
   neteaseAccount,
   neteaseAlbum,
+  neteaseLyric,
   neteasePlaylist,
   neteaseQrCheck,
   neteaseQrKey,
@@ -355,23 +356,26 @@ async function handleAdmin(request: Request, env: Env, path: string): Promise<Re
   }
   if (path === '/api/admin/netease/qr-key' && request.method === 'GET') {
     try {
-      const key = await neteaseQrKey()
-      return json(request, { key, qrUrl: `https://music.163.com/login?codekey=${key}` })
+      const { key, session } = await neteaseQrKey()
+      return json(request, { key, session, qrUrl: `https://music.163.com/login?codekey=${key}` })
     } catch {
       return json(request, { error: 'netease qr key failed' }, 502)
     }
   }
   if (path === '/api/admin/netease/qr-check' && request.method === 'GET') {
     const key = url.searchParams.get('key') || ''
+    const session = url.searchParams.get('session') || ''
     if (!key) return json(request, { error: 'key required' }, 400)
-    const result = await neteaseQrCheck(key)
+    const result = await neteaseQrCheck(key, session)
     if (result.status === 803 && result.cookie) {
       await setConfigValue(env, 'netease:cookie', result.cookie)
       await audit(env, 'netease.login')
       const account = await neteaseAccount(result.cookie)
+      // The authenticated session is stored server-side only; the
+      // client just learns the login succeeded.
       return json(request, { status: 803, account })
     }
-    return json(request, { status: result.status })
+    return json(request, { status: result.status, session: result.session })
   }
   if (path === '/api/admin/netease/account' && request.method === 'GET') {
     const account = await neteaseAccount((await getConfigValue(env, 'netease:cookie')) || '')
@@ -499,12 +503,17 @@ async function handleNetease(request: Request, env: Env, path: string, url: URL)
       const type = Number(url.searchParams.get('type') || 1) as 1 | 10 | 1000
       const limit = Math.min(Number(url.searchParams.get('limit') || 30), 60)
       const offset = Number(url.searchParams.get('offset') || 0)
-      return json(request, await neteaseSearch(keywords, type === 10 || type === 1000 ? type : 1, limit, offset))
+      return json(request, await neteaseSearch(keywords, type === 10 || type === 1000 ? type : 1, limit, offset, cookie))
     }
     if (path === '/api/netease/song-url') {
       const id = Number(url.searchParams.get('id') || 0)
       if (!id) return json(request, { error: 'id required' }, 400)
       return json(request, { url: await neteaseSongUrl(id, cookie) })
+    }
+    if (path === '/api/netease/lyric') {
+      const id = Number(url.searchParams.get('id') || 0)
+      if (!id) return json(request, { error: 'id required' }, 400)
+      return json(request, await neteaseLyric(id))
     }
     if (path === '/api/netease/playlist') {
       const id = Number(url.searchParams.get('id') || 0)

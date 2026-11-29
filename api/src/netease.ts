@@ -1,10 +1,17 @@
 // NetEase Cloud Music adapter — runs inside the Worker so the site
-// needs no external API service. Search goes through NetEase's weapi
-// (AES-CBC + RSA, the scheme the web client uses); playlist / album /
-// song-detail use the plain JSON endpoints. When the owner has scanned
-// a QR login in the admin console, the stored session cookie
-// (site_config 'netease:cookie', never published) is attached to song
-// URL requests so VIP tracks resolve too.
+// needs no external API service. Search and song URLs go through the
+// eapi channel (the mobile client's AES-128-ECB scheme — the one that
+// answers from datacenter egress; weapi silently returns empty
+// bodies there, verified). Playlist / album / lyric use the plain
+// JSON endpoints; QR login is weapi-only (as in every client). When
+// the owner has scanned a QR login in the admin console, the stored
+// session cookie (site_config 'netease:cookie', never published) is
+// attached to requests so VIP tracks resolve too.
+// Channel choices mirror the reference implementation in
+// qq01-hub/OpenMusic-Meting-API (eapi cloudsearch + eapi player url,
+// weapi QR login with a stateful session-cookie chain).
+
+import { aes128EcbEncryptHex } from './aes'
 
 const WEAPI_BASE = 'https://music.163.com/weapi'
 const API_BASE = 'https://music.163.com/api'
@@ -69,22 +76,37 @@ function rsaEncryptReversed(secKey: string): string {
   return modPow(value, RSA_EXPONENT, RSA_MODULUS).toString(16).padStart(256, '0')
 }
 
-export async function weapi<T>(path: string, data: Record<string, unknown>, cookie = ''): Promise<T> {
+export async function weapiRaw(
+  path: string,
+  data: Record<string, unknown>,
+  cookie = '',
+  ua: string = UA,
+): Promise<{ data: Record<string, unknown>; setCookies: string[] }> {
   const secKey = randomSecKey()
-  const once = await aesEncryptBase64(JSON.stringify(data), PRESET_KEY)
+  const payload = { ...data, csrf_token: cookie.match(/__csrf=([^;]+)/)?.[1] ?? '' }
+  const once = await aesEncryptBase64(JSON.stringify(payload), PRESET_KEY)
   const params = await aesEncryptBase64(once, secKey)
   const body = new URLSearchParams({ params, encSecKey: rsaEncryptReversed(secKey) })
   const response = await fetch(`${WEAPI_BASE}${path}`, {
     method: 'POST',
     headers: {
       'content-type': 'application/x-www-form-urlencoded',
-      'user-agent': UA,
+      'user-agent': ua,
       referer: 'https://music.163.com',
       ...(cookie ? { cookie } : {}),
     },
     body,
   })
-  return (await response.json()) as T
+  const setCookies =
+    typeof response.headers.getSetCookie === 'function'
+      ? response.headers.getSetCookie().map((line) => line.split(';')[0].trim()).filter(Boolean)
+      : []
+  return { data: (await response.json()) as Record<string, unknown>, setCookies }
+}
+
+export async function weapi<T>(path: string, data: Record<string, unknown>, cookie = ''): Promise<T> {
+  const { data: result } = await weapiRaw(path, data, cookie)
+  return result as T
 }
 
 async function plainGet<T>(path: string, cookie = ''): Promise<T> {
@@ -94,6 +116,56 @@ async function plainGet<T>(path: string, cookie = ''): Promise<T> {
       referer: 'https://music.163.com',
       ...(cookie ? { cookie } : {}),
     },
+  })
+  return (await response.json()) as T
+}
+
+// ------------------------------------------------------------ eapi crypto
+
+const EAPI_KEY = 'e82ckenh8dichen8'
+const EAPI_DEVICE_ID = '7A6F3B2C9D4E48F1A0B5C6D7E8F90123'
+const APP_COOKIE = `os=android; appver=8.7.01; deviceId=${EAPI_DEVICE_ID}; channel=netease`
+
+async function md5Hex(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest('MD5' as AlgorithmIdentifier, encoder.encode(text))
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+function csrfOf(cookie: string): string {
+  return cookie.match(/__csrf=([^;]+)/)?.[1] ?? ''
+}
+
+export async function eapi<T>(
+  endpoint: string,
+  innerPath: string,
+  data: Record<string, unknown>,
+  cookie = '',
+): Promise<T> {
+  const header: Record<string, string> = {
+    os: 'android',
+    appver: '8.7.01',
+    versioncode: '140',
+    deviceId: EAPI_DEVICE_ID,
+    buildver: String(Math.floor(Date.now() / 1000)),
+    resolution: '1920x1080',
+    __csrf: csrfOf(cookie),
+    osver: '13',
+    channel: 'netease',
+    requestId: `${Date.now()}_0001`,
+  }
+  const text = JSON.stringify({ ...data, header })
+  const digest = await md5Hex(`nobody${innerPath}use${text}md5forencrypt`)
+  const payload = `${innerPath}-36cd479b6b5-${text}-36cd479b6b5-${digest}`
+  const params = aes128EcbEncryptHex(payload, EAPI_KEY)
+  const response = await fetch(`https://interface.music.163.com/eapi${endpoint}`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/x-www-form-urlencoded',
+      'user-agent': 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36',
+      referer: 'https://music.163.com',
+      cookie: cookie ? `${cookie}; ${APP_COOKIE}` : APP_COOKIE,
+    },
+    body: new URLSearchParams({ params }),
   })
   return (await response.json()) as T
 }
@@ -151,54 +223,33 @@ export async function neteaseSearch(
   type: 1 | 10 | 1000,
   limit: number,
   offset: number,
+  cookie = '',
 ): Promise<{ songs?: NeteaseSong[]; albums?: unknown[]; playlists?: unknown[] }> {
-  // Full cloudsearch sits behind weapi, which silently returns empty
-  // bodies from datacenter egress (verified from this network; the
-  // plain suggest endpoint answers normally). Suggest returns fewer
-  // results (~12 per kind) but covers the common search-and-play
-  // cases; song covers are enriched with one song/detail call.
-  void limit
-  void offset
-  const data = await plainGet<{
-    result?: {
-      songs?: RawSong[]
-      albums?: Record<string, unknown>[]
-      playlists?: Record<string, unknown>[]
-    }
-  }>(`/search/suggest/web?s=${encodeURIComponent(keywords)}`)
+  const data = await eapi<{ result?: Record<string, unknown> }>(
+    '/cloudsearch',
+    '/api/cloudsearch/pc',
+    { s: keywords, type, limit, offset, total: true },
+    cookie,
+  )
   const result = data.result ?? {}
   if (type === 1) {
-    const songs = (result.songs ?? []).map(normalizeSong)
-    const missingCover = songs.filter((s) => !s.cover).map((s) => s.id)
-    if (missingCover.length) {
-      try {
-        const detail = await plainGet<{ songs?: RawSong[] }>(
-          `/song/detail?ids=${encodeURIComponent(`[${missingCover.join(',')}]`)}`,
-        )
-        const byId = new Map((detail.songs ?? []).map((s) => [s.id, normalizeSong(s)]))
-        for (const song of songs) {
-          if (!song.cover && byId.has(song.id)) song.cover = byId.get(song.id)!.cover
-        }
-      } catch {
-        // covers are decorative; play resolution only needs the id
-      }
-    }
-    return { songs }
+    const songs = (result.songs as RawSong[] | undefined) ?? []
+    return { songs: songs.map(normalizeSong) }
   }
   if (type === 10) {
-    const albums = result.albums ?? []
+    const albums = (result.albums as Record<string, unknown>[] | undefined) ?? []
     return {
       albums: albums.map((a) => ({
         id: a.id,
         name: a.name,
         artist: ((a.artist as { name?: string })?.name ?? '') as string,
         cover: (a.picUrl ?? '') as string,
-        year: '',
+        year: a.publishTime ? String(new Date(a.publishTime as number).getFullYear()) : '',
         trackCount: (a.size ?? 0) as number,
       })),
     }
   }
-  const playlists = result.playlists ?? []
+  const playlists = (result.playlists as Record<string, unknown>[] | undefined) ?? []
   return {
     playlists: playlists.map((p) => ({
       id: p.id,
@@ -211,25 +262,32 @@ export async function neteaseSearch(
   }
 }
 
+export async function neteaseLyric(id: number): Promise<{ lyric: string; tlyric: string }> {
+  const data = await plainGet<{ lrc?: { lyric?: string }; tlyric?: { lyric?: string } }>(
+    `/song/lyric?id=${id}&lv=1&tv=1`,
+  )
+  return { lyric: data.lrc?.lyric ?? '', tlyric: data.tlyric?.lyric ?? '' }
+}
+
 export async function neteaseSongUrl(id: number, cookie = ''): Promise<string | null> {
-  if (cookie) {
-    try {
-      const data = await weapi<{ data?: { url?: string | null }[] }>(
-        '/song/enhance/player/url/v1',
-        { ids: `[${id}]`, level: 'standard', encodeType: 'flac' },
-        cookie,
-      )
-      const url = data.data?.[0]?.url
-      if (url) return url
-    } catch {
-      // fall through to the anonymous endpoint
-    }
+  try {
+    const data = await eapi<{ data?: { url?: string | null }[] }>(
+      '/song/enhance/player/url/v1',
+      '/api/song/enhance/player/url/v1',
+      { ids: `[${id}]`, level: 'standard', encodeType: 'flac' },
+      cookie,
+    )
+    const url = data.data?.[0]?.url
+    if (url) return url.replace(/^http:\/\//i, 'https://')
+  } catch {
+    // fall through to the legacy endpoint
   }
   const data = await plainGet<{ data?: { url?: string | null }[] }>(
     `/song/enhance/player/url?ids=%5B${id}%5D&br=320000`,
     cookie,
   )
-  return data.data?.[0]?.url ?? null
+  const url = data.data?.[0]?.url
+  return url ? url.replace(/^http:\/\//i, 'https://') : null
 }
 
 export async function neteasePlaylist(id: number, cookie = ''): Promise<NeteaseCollection> {
@@ -281,44 +339,76 @@ export async function neteaseAlbum(id: number, cookie = ''): Promise<NeteaseColl
 
 // -------------------------------------------------------------- QR login
 
-export async function neteaseQrKey(): Promise<string> {
-  const data = await weapi<{ data?: { unikey?: string } }>('/login/qrcode/unikey', { type: 1 })
-  if (!data.data?.unikey) throw new Error('netease did not return a qr key')
-  return data.data.unikey
+const DESKTOP_UA =
+  'Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Safari/537.36 Chrome/91.0.4472.164 NeteaseMusicDesktop/3.1.30.203753'
+
+function randomHex32(): string {
+  return [...crypto.getRandomValues(new Uint8Array(16))]
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('')
+}
+
+function mergeCookiePairs(current: string[], incoming: string[]): string[] {
+  const values = new Map<string, string>()
+  for (const pair of [...current, ...incoming]) {
+    const name = pair.split('=', 1)[0]
+    if (name && pair.includes('=')) values.set(name, pair)
+  }
+  return [...values.values()]
+}
+
+/** The QR flow is stateful: the unikey call seeds an anonymous session
+ *  whose cookies must ride along on every check poll, or the scan and
+ *  the poll never meet. The Worker is stateless, so the session string
+ *  round-trips through the admin client (anonymous cookies only — the
+ *  authenticated cookie from a successful login is stored server-side
+ *  and never returned). */
+export async function neteaseQrKey(): Promise<{ key: string; session: string }> {
+  const seed = [
+    '__remember_me=true',
+    `_ntes_nuid=${randomHex32()}`,
+    `NMTID=${randomHex32()}`,
+    'os=pc',
+    'appver=3.1.30.203753',
+  ]
+  const { data, setCookies } = await weapiRaw(
+    '/login/qrcode/unikey',
+    { type: 3 },
+    seed.join('; '),
+    DESKTOP_UA,
+  )
+  const unikey =
+    (data as { data?: { unikey?: string }; unikey?: string }).data?.unikey ??
+    (data as { unikey?: string }).unikey
+  if (!unikey) throw new Error('netease did not return a qr key')
+  return { key: unikey, session: mergeCookiePairs(seed, setCookies).join('; ') }
 }
 
 export interface QrCheckResult {
   status: number // 800 expired · 801 waiting · 802 scanned · 803 confirmed
-  cookie: string // present on 803
+  session: string // updated anonymous session for the next poll
+  cookie: string // authenticated cookie on 803 (server-side use only)
 }
 
-/** The raw weapi check returns its session cookies via Set-Cookie;
- *  collect them into a single Cookie header value for storage. */
-export async function neteaseQrCheck(key: string): Promise<QrCheckResult> {
-  const secKey = randomSecKey()
-  const once = await aesEncryptBase64(JSON.stringify({ key, type: 1 }), PRESET_KEY)
-  const params = await aesEncryptBase64(once, secKey)
-  const body = new URLSearchParams({ params, encSecKey: rsaEncryptReversed(secKey) })
-  const response = await fetch(`${WEAPI_BASE}/login/qrcode/client/login`, {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/x-www-form-urlencoded',
-      'user-agent': UA,
-      referer: 'https://music.163.com',
-    },
-    body,
-  })
-  const data = (await response.json()) as { code?: number }
+export async function neteaseQrCheck(key: string, session: string): Promise<QrCheckResult> {
+  const { data, setCookies } = await weapiRaw(
+    '/login/qrcode/client/login',
+    { key, type: 3 },
+    session,
+    DESKTOP_UA,
+  )
+  const merged = mergeCookiePairs(session.split('; ').filter(Boolean), setCookies).join('; ')
+  const code = (data as { code?: number }).code ?? 800
   let cookie = ''
-  if (data.code === 803) {
-    const setCookies =
-      typeof response.headers.getSetCookie === 'function' ? response.headers.getSetCookie() : []
-    cookie = setCookies
-      .map((line) => line.split(';')[0].trim())
-      .filter(Boolean)
-      .join('; ')
+  if (code === 803) {
+    const fromBody = (data as { cookie?: unknown }).cookie
+    const candidate = typeof fromBody === 'string' && fromBody ? fromBody : merged
+    // A 803 without a MUSIC_U is not a usable login; report it as
+    // still-scanned so the admin keeps polling instead of storing junk.
+    if (candidate.includes('MUSIC_U')) cookie = candidate
+    else return { status: 802, session: merged, cookie: '' }
   }
-  return { status: data.code ?? 800, cookie }
+  return { status: code, session: merged, cookie }
 }
 
 export async function neteaseAccount(
