@@ -454,7 +454,12 @@ onMounted(() => {
             <div>
               <h3>{{ selected.title || '未命名专辑' }}</h3>
               <p class="hint">{{ selected.artist }}<span v-if="selected.year"> · {{ selected.year }}</span> · {{ selected.tracks.length }} 首</p>
-              <p class="chip-row"><span class="chip">{{ selected.folder }}</span><span class="chip">ID {{ selected.id }}</span></p>
+              <p class="chip-row">
+                <span v-if="selected.folder" class="chip">{{ selected.folder }}</span>
+                <span v-if="selected.id.startsWith('netease-album')" class="chip">网易云专辑</span>
+                <span v-else-if="selected.id.startsWith('netease-playlist')" class="chip">网易云歌单</span>
+                <span v-else-if="selected.id.startsWith('netease-')" class="chip">网易云</span>
+              </p>
             </div>
           </div>
           <div class="admin-fields">
