@@ -2,7 +2,7 @@
 // it serves the built frontend from Workers Static Assets and routes
 // /api/* and /media/* to the backend handler. Bindings and secrets are
 // declared in the root wrangler.toml; see api/README.md.
-import { handleRequest, type Env as ApiEnv } from './handler'
+import { handleRequest, runScheduledSync, type Env as ApiEnv } from './handler'
 
 interface Env extends ApiEnv {
   ASSETS: { fetch(request: Request): Promise<Response> }
@@ -17,5 +17,15 @@ export default {
     // Static frontend; unknown paths fall back to index.html
     // (not_found_handling = "single-page-application" in the root wrangler.toml).
     return env.ASSETS.fetch(request)
+  },
+
+  // Daily cron (see [triggers] in wrangler.toml): auto-update
+  // imported playlists / albums from their sources.
+  async scheduled(
+    _event: unknown,
+    env: Env,
+    ctx: { waitUntil(promise: Promise<unknown>): void },
+  ): Promise<void> {
+    ctx.waitUntil(runScheduledSync(env))
   },
 }
