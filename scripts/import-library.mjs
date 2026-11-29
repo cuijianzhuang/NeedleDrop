@@ -36,7 +36,7 @@ const file = join(dir, 'seed.sql')
 writeFileSync(file, stmts.join('\n'))
 execFileSync(
   'npx',
-  ['wrangler', 'd1', 'execute', 'needledrop', '--remote', '--config', 'api/wrangler.toml', '--file', file],
+  ['wrangler', 'd1', 'execute', 'needledrop', '--remote', '--file', file],
   { cwd: root, stdio: 'inherit' },
 )
 console.log(`Imported ${library.albums.length} albums into D1.`)

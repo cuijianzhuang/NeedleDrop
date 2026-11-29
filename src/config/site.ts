@@ -19,9 +19,9 @@ export interface SiteConfig {
   about: string
   playerSkin: 'vinyl' | 'ipod'
   wheelColor: string
-  /** Base URL of the needledrop-api Worker (admin backend, ADMIN.md).
-   *  When set, the published library/config snapshots served by the API
-   *  win over the bundled files; when empty the site is purely static. */
+  /** Base URL of the backend API. Empty (default) = same origin: the
+   *  API runs as Pages Functions inside this very deployment. Set it
+   *  only to point at a separately deployed API. */
   apiBaseUrl: string
 }
 
@@ -116,9 +116,11 @@ export function setSiteConfig(config: SiteConfig): void {
 
 /** Fetch /site.json and install the merged result as the current config.
  *  Any failure (missing file, bad JSON) keeps the defaults + env fallbacks.
- *  When an API base is configured, the published config snapshot served by
- *  the API (ADMIN.md A1) wins over the bundled site.json; any failure
- *  there silently keeps the bundled config. */
+ *  The published config snapshot from the backend (ADMIN.md A1) wins over
+ *  the bundled site.json. The backend is same-origin by default (Pages
+ *  Functions, apiBaseUrl ''); a non-empty apiBaseUrl points at a remote
+ *  API instead. A non-JSON response (a purely static deployment serving
+ *  the SPA fallback) is ignored. */
 export async function loadSiteConfig(
   fetcher: typeof fetch = fetch,
 ): Promise<SiteConfig> {
@@ -131,17 +133,16 @@ export async function loadSiteConfig(
   } catch {
     // Keep defaults; a missing site.json must never break startup.
   }
-  if (current.apiBaseUrl) {
-    try {
-      const response = await fetcher(`${current.apiBaseUrl}/api/config`)
-      if (response.ok) {
-        const published = (await response.json()) as Partial<SiteConfig>
-        // The API base itself always comes from the bundled config.
-        current = { ...mergeSiteConfig(published, {}), apiBaseUrl: current.apiBaseUrl }
-      }
-    } catch {
-      // Published config unavailable; bundled site.json stays in effect.
+  try {
+    const response = await fetcher(`${current.apiBaseUrl}/api/config`)
+    const contentType = response.headers?.get?.('content-type') ?? ''
+    if (response.ok && contentType.includes('json')) {
+      const published = (await response.json()) as Partial<SiteConfig>
+      // The API base itself always comes from the bundled config.
+      current = { ...mergeSiteConfig(published, {}), apiBaseUrl: current.apiBaseUrl }
     }
+  } catch {
+    // No backend (or it is down); bundled site.json stays in effect.
   }
   return current
 }

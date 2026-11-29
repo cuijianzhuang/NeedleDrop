@@ -1,0 +1,110 @@
+// Client for the needledrop-api admin endpoints (ADMIN.md A2/A3).
+// All requests carry the session cookie (credentials: 'include'); the
+// API base comes from the runtime site config.
+import { getSiteConfig } from '../config/site'
+
+export interface DraftTrack {
+  id: string
+  album_id: string
+  title: string
+  file_key: string
+  track_no: number
+  duration: number | null
+}
+
+export interface DraftAlbum {
+  id: string
+  artist: string
+  title: string
+  year: string
+  genre: string
+  folder: string
+  cover_key: string
+  sort: number
+  tracks: DraftTrack[]
+}
+
+export interface Draft {
+  albums: DraftAlbum[]
+  config: Record<string, string>
+}
+
+export interface PublishVersion {
+  id: number
+  note: string
+  snapshot_key: string
+  created_at: string
+}
+
+export interface AuditEntry {
+  id: number
+  ts: string
+  action: string
+  detail: string
+}
+
+function base(): string {
+  return getSiteConfig().apiBaseUrl
+}
+
+async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(`${base()}${path}`, {
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    ...init,
+  })
+  const data = (await response.json().catch(() => ({}))) as T & { error?: string }
+  if (!response.ok) {
+    throw new Error(data.error || `request failed (${response.status})`)
+  }
+  return data
+}
+
+export const adminApi = {
+  status: () => call<{ setupDone: boolean; authed: boolean }>('/api/admin/status'),
+  setup: (setupToken: string, password: string) =>
+    call<{ ok: boolean; totpSecret: string; otpauthUrl: string }>('/api/admin/setup', {
+      method: 'POST',
+      body: JSON.stringify({ setupToken, password }),
+    }),
+  login: (password: string, totp: string) =>
+    call<{ ok: boolean }>('/api/admin/login', {
+      method: 'POST',
+      body: JSON.stringify({ password, totp }),
+    }),
+  logout: () => call<{ ok: boolean }>('/api/admin/logout', { method: 'POST' }),
+  draft: () => call<Draft>('/api/admin/draft'),
+  saveAlbum: (album: DraftAlbum) =>
+    call<{ ok: boolean }>(`/api/admin/albums/${encodeURIComponent(album.id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(album),
+    }),
+  deleteAlbum: (id: string) =>
+    call<{ ok: boolean }>(`/api/admin/albums/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  saveConfig: (config: Record<string, string>) =>
+    call<{ ok: boolean }>('/api/admin/config', { method: 'PUT', body: JSON.stringify(config) }),
+  publish: (note: string) =>
+    call<{ ok: boolean; versionId: number }>('/api/admin/publish', {
+      method: 'POST',
+      body: JSON.stringify({ note }),
+    }),
+  versions: () => call<{ versions: PublishVersion[] }>('/api/admin/versions'),
+  rollback: (versionId: number) =>
+    call<{ ok: boolean }>('/api/admin/rollback', {
+      method: 'POST',
+      body: JSON.stringify({ versionId }),
+    }),
+  audit: () => call<{ entries: AuditEntry[] }>('/api/admin/audit'),
+  async upload(file: File): Promise<{ key: string; url: string }> {
+    const form = new FormData()
+    form.append('file', file)
+    const response = await fetch(`${base()}/api/admin/upload`, {
+      method: 'POST',
+      credentials: 'include',
+      body: form,
+    })
+    const data = (await response.json().catch(() => ({}))) as { key: string; url: string; error?: string }
+    if (!response.ok) throw new Error(data.error || `upload failed (${response.status})`)
+    return data
+  },
+}

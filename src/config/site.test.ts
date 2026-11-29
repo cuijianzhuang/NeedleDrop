@@ -42,11 +42,16 @@ describe('loadSiteConfig published overlay (ADMIN.md A1)', () => {
       if (url === '/site.json') {
         return {
           ok: true,
+          headers: { get: () => 'application/json' },
           json: async () => ({ title: 'Bundled', apiBaseUrl: 'https://api.example.com/' }),
-        } as Response
+        } as unknown as Response
       }
       if (url === 'https://api.example.com/api/config') {
-        return { ok: publishedOk, json: async () => published } as Response
+        return {
+          ok: publishedOk,
+          headers: { get: () => 'application/json' },
+          json: async () => published,
+        } as unknown as Response
       }
       throw new Error(`unexpected fetch ${url}`)
     }) as typeof fetch

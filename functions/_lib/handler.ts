@@ -1,0 +1,525 @@
+// needledrop-api — admin backend, deployed WITH the frontend as
+// Cloudflare Pages Functions (one Pages project, one deployment).
+//
+// Public reads serve the published snapshots from R2; the frontend falls
+// back to its bundled files whenever the API or a snapshot is missing,
+// so the public site never depends on the backend being up.
+//
+// Admin (A2): single-admin password + TOTP auth (ADMIN.md §4 option A).
+// The password hash and TOTP secret live in D1 (site_config rows under
+// the `admin:` prefix, never exposed through the config snapshot); the
+// first-run setup is gated by the ADMIN_SETUP_TOKEN secret. Sessions
+// are HMAC-signed tokens in an HttpOnly cookie, signed with the
+// SESSION_SECRET secret. Both secrets are Pages project env vars.
+
+export interface Env {
+  DB: D1Database
+  MEDIA: R2Bucket
+  SESSION_SECRET: string
+  ADMIN_SETUP_TOKEN: string
+}
+
+const LIBRARY_SNAPSHOT_KEY = 'snapshots/library.json'
+const CONFIG_SNAPSHOT_KEY = 'snapshots/config.json'
+const SESSION_COOKIE = 'nd_session'
+const SESSION_TTL_SECONDS = 7 * 24 * 3600
+const LOGIN_MAX_FAILS = 5
+const LOGIN_WINDOW_MINUTES = 10
+const KEEP_VERSIONS = 10
+
+// ---------------------------------------------------------------- utils
+
+function corsHeaders(request: Request): Record<string, string> {
+  const origin = request.headers.get('Origin') || '*'
+  return {
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Credentials': 'true',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+    Vary: 'Origin',
+  }
+}
+
+function json(request: Request, body: unknown, status = 200, extra: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json', ...corsHeaders(request), ...extra },
+  })
+}
+
+async function audit(env: Env, action: string, detail = ''): Promise<void> {
+  try {
+    await env.DB.prepare('INSERT INTO audit_log (action, detail) VALUES (?, ?)')
+      .bind(action, detail.slice(0, 500))
+      .run()
+  } catch {
+    // Auditing must never break the request it describes.
+  }
+}
+
+// ------------------------------------------------------- crypto helpers
+
+const encoder = new TextEncoder()
+
+function bytesToHex(bytes: Uint8Array): string {
+  return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+function base64urlEncode(bytes: Uint8Array): string {
+  let binary = ''
+  for (const b of bytes) binary += String.fromCharCode(b)
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+function base64urlDecode(text: string): Uint8Array {
+  const padded = text.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (text.length % 4)) % 4)
+  const binary = atob(padded)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+  return bytes
+}
+
+async function hmacSha256(key: string, data: string): Promise<Uint8Array> {
+  const cryptoKey = await crypto.subtle.importKey('raw', encoder.encode(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+  return new Uint8Array(await crypto.subtle.sign('HMAC', cryptoKey, encoder.encode(data)))
+}
+
+async function hashPassword(password: string): Promise<string> {
+  const salt = crypto.getRandomValues(new Uint8Array(16))
+  const key = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveBits'])
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: 100_000, hash: 'SHA-256' }, key, 256)
+  return `pbkdf2$${bytesToHex(salt)}$${bytesToHex(new Uint8Array(bits))}`
+}
+
+async function verifyPassword(password: string, stored: string): Promise<boolean> {
+  const parts = stored.split('$')
+  if (parts.length !== 3 || parts[0] !== 'pbkdf2') return false
+  const salt = new Uint8Array(parts[1].match(/.{2}/g)!.map((h) => parseInt(h, 16)))
+  const key = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveBits'])
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: 100_000, hash: 'SHA-256' }, key, 256)
+  return bytesToHex(new Uint8Array(bits)) === parts[2]
+}
+
+// ------------------------------------------------------------ TOTP
+
+const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
+
+function base32Encode(bytes: Uint8Array): string {
+  let bits = 0
+  let value = 0
+  let out = ''
+  for (const byte of bytes) {
+    value = (value << 8) | byte
+    bits += 8
+    while (bits >= 5) {
+      out += BASE32_ALPHABET[(value >>> (bits - 5)) & 31]
+      bits -= 5
+    }
+  }
+  if (bits > 0) out += BASE32_ALPHABET[(value << (5 - bits)) & 31]
+  return out
+}
+
+function base32Decode(text: string): Uint8Array {
+  const clean = text.toUpperCase().replace(/[^A-Z2-7]/g, '')
+  let bits = 0
+  let value = 0
+  const out: number[] = []
+  for (const char of clean) {
+    value = (value << 5) | BASE32_ALPHABET.indexOf(char)
+    bits += 5
+    if (bits >= 8) {
+      out.push((value >>> (bits - 8)) & 0xff)
+      bits -= 8
+    }
+  }
+  return new Uint8Array(out)
+}
+
+async function totpCode(secret: string, counter: number): Promise<string> {
+  const key = await crypto.subtle.importKey('raw', base32Decode(secret), { name: 'HMAC', hash: 'SHA-1' }, false, ['sign'])
+  const message = new ArrayBuffer(8)
+  const view = new DataView(message)
+  view.setUint32(4, counter)
+  const signature = new Uint8Array(await crypto.subtle.sign('HMAC', key, message))
+  const offset = signature[signature.length - 1] & 0x0f
+  const binary =
+    ((signature[offset] & 0x7f) << 24) |
+    ((signature[offset + 1] & 0xff) << 16) |
+    ((signature[offset + 2] & 0xff) << 8) |
+    (signature[offset + 3] & 0xff)
+  return String(binary % 1_000_000).padStart(6, '0')
+}
+
+async function verifyTotp(secret: string, code: string): Promise<boolean> {
+  const counter = Math.floor(Date.now() / 1000 / 30)
+  for (const drift of [-1, 0, 1]) {
+    if ((await totpCode(secret, counter + drift)) === code) return true
+  }
+  return false
+}
+
+// ---------------------------------------------------------- sessions
+
+async function issueSession(env: Env): Promise<string> {
+  const payload = base64urlEncode(encoder.encode(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS })))
+  const signature = base64urlEncode(await hmacSha256(env.SESSION_SECRET, payload))
+  return `${payload}.${signature}`
+}
+
+async function hasValidSession(request: Request, env: Env): Promise<boolean> {
+  const cookie = request.headers.get('Cookie') || ''
+  const match = cookie.match(new RegExp(`(?:^|;\\s*)${SESSION_COOKIE}=([^;]+)`))
+  if (!match) return false
+  const [payload, signature] = match[1].split('.')
+  if (!payload || !signature) return false
+  const expected = base64urlEncode(await hmacSha256(env.SESSION_SECRET, payload))
+  if (expected !== signature) return false
+  try {
+    const data = JSON.parse(new TextDecoder().decode(base64urlDecode(payload))) as { exp: number }
+    return data.exp > Math.floor(Date.now() / 1000)
+  } catch {
+    return false
+  }
+}
+
+function sessionCookieHeader(token: string, maxAge: number): string {
+  // Same-origin (Pages Functions), so a first-party Lax cookie works.
+  return `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`
+}
+
+// ------------------------------------------------------ config access
+
+async function getConfigValue(env: Env, key: string): Promise<string | null> {
+  const row = await env.DB.prepare('SELECT value FROM site_config WHERE key = ?').bind(key).first<{ value: string }>()
+  return row?.value ?? null
+}
+
+async function setConfigValue(env: Env, key: string, value: string): Promise<void> {
+  await env.DB.prepare('INSERT OR REPLACE INTO site_config (key, value) VALUES (?, ?)').bind(key, value).run()
+}
+
+/** Public site config = site_config rows without the admin: prefix. */
+async function readPublicConfig(env: Env): Promise<Record<string, string>> {
+  const { results } = await env.DB.prepare(
+    "SELECT key, value FROM site_config WHERE key NOT LIKE 'admin:%'",
+  ).all<{ key: string; value: string }>()
+  const config: Record<string, string> = {}
+  for (const row of results) config[row.key] = row.value
+  return config
+}
+
+// ---------------------------------------------------- snapshot build
+
+function isAbsoluteRef(ref: string): boolean {
+  return /^(https?:)?\/\//i.test(ref) || ref.startsWith('/') || ref.startsWith('data:')
+}
+
+/** Compose the library JSON in exactly the bundled file's shape, so the
+ *  frontend cannot tell a published snapshot from the static file. */
+async function buildLibrarySnapshot(env: Env): Promise<unknown> {
+  const { results: albums } = await env.DB.prepare(
+    'SELECT * FROM albums ORDER BY sort, id',
+  ).all<Record<string, unknown>>()
+  const out = []
+  for (const album of albums) {
+    const { results: tracks } = await env.DB.prepare(
+      'SELECT * FROM tracks WHERE album_id = ? ORDER BY track_no, id',
+    )
+      .bind(album.id)
+      .all<Record<string, unknown>>()
+    const folder = String(album.folder || '')
+    const coverImage = String(album.cover_key || '')
+    out.push({
+      id: String(album.id),
+      folder,
+      artist: String(album.artist || ''),
+      title: String(album.title || ''),
+      year: String(album.year || ''),
+      coverImage,
+      coverSrc: isAbsoluteRef(coverImage) ? coverImage : `\${R2_PUBLIC_URL}/${folder}/${coverImage}`,
+      tracks: tracks.length,
+      songs: tracks.map((track) => {
+        const file = String(track.file_key || '')
+        return {
+          file,
+          title: String(track.title || ''),
+          track: Number(track.track_no) || 0,
+          src: isAbsoluteRef(file) ? file : `\${R2_PUBLIC_URL}/${folder}/${file}`,
+        }
+      }),
+    })
+  }
+  return { albums: out }
+}
+
+async function publishSnapshots(env: Env, note: string): Promise<number> {
+  const library = await buildLibrarySnapshot(env)
+  const config = await readPublicConfig(env)
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+  const libraryKey = `snapshots/library-${stamp}.json`
+  const configKey = `snapshots/config-${stamp}.json`
+  const libraryJson = JSON.stringify(library)
+  const configJson = JSON.stringify(config)
+  const meta = { httpMetadata: { contentType: 'application/json' } }
+  await env.MEDIA.put(libraryKey, libraryJson, meta)
+  await env.MEDIA.put(configKey, configJson, meta)
+  await env.MEDIA.put(LIBRARY_SNAPSHOT_KEY, libraryJson, meta)
+  await env.MEDIA.put(CONFIG_SNAPSHOT_KEY, configJson, meta)
+  const row = await env.DB.prepare('INSERT INTO publish_versions (note, snapshot_key) VALUES (?, ?) RETURNING id')
+    .bind(note, libraryKey)
+    .first<{ id: number }>()
+  // Prune version files beyond the newest KEEP_VERSIONS.
+  const { results: versions } = await env.DB.prepare(
+    'SELECT id, snapshot_key FROM publish_versions ORDER BY id DESC',
+  ).all<{ id: number; snapshot_key: string }>()
+  for (const old of versions.slice(KEEP_VERSIONS)) {
+    await env.MEDIA.delete(old.snapshot_key)
+    await env.MEDIA.delete(old.snapshot_key.replace('library-', 'config-'))
+    await env.DB.prepare('DELETE FROM publish_versions WHERE id = ?').bind(old.id).run()
+  }
+  return row?.id ?? 0
+}
+
+// --------------------------------------------------------- snapshots
+
+async function serveSnapshot(request: Request, env: Env, key: string): Promise<Response> {
+  const object = await env.MEDIA.get(key)
+  if (!object) return json(request, { error: 'snapshot not published yet' }, 404)
+  return new Response(object.body, {
+    headers: {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'public, max-age=60, s-maxage=300',
+      ETag: object.httpEtag,
+      ...corsHeaders(request),
+    },
+  })
+}
+
+async function serveMedia(request: Request, env: Env, key: string): Promise<Response> {
+  const object = await env.MEDIA.get(key)
+  if (!object) return json(request, { error: 'not found' }, 404)
+  return new Response(object.body, {
+    headers: {
+      'Content-Type': object.httpMetadata?.contentType || 'application/octet-stream',
+      'Cache-Control': 'public, max-age=86400',
+      ...corsHeaders(request),
+    },
+  })
+}
+
+// ------------------------------------------------------------ admin
+
+async function handleSetup(request: Request, env: Env): Promise<Response> {
+  if (await getConfigValue(env, 'admin:password_hash')) {
+    return json(request, { error: 'already set up' }, 409)
+  }
+  const body = (await request.json().catch(() => ({}))) as { setupToken?: string; password?: string }
+  if (!env.ADMIN_SETUP_TOKEN || body.setupToken !== env.ADMIN_SETUP_TOKEN) {
+    return json(request, { error: 'invalid setup token' }, 403)
+  }
+  if (!body.password || body.password.length < 10) {
+    return json(request, { error: 'password must be at least 10 characters' }, 400)
+  }
+  const totpSecret = base32Encode(crypto.getRandomValues(new Uint8Array(20)))
+  await setConfigValue(env, 'admin:password_hash', await hashPassword(body.password))
+  await setConfigValue(env, 'admin:totp_secret', totpSecret)
+  await audit(env, 'admin.setup')
+  const config = await readPublicConfig(env)
+  const issuer = encodeURIComponent(config.title || 'NeedleDrop')
+  return json(request, {
+    ok: true,
+    totpSecret,
+    otpauthUrl: `otpauth://totp/${issuer}:admin?secret=${totpSecret}&issuer=${issuer}`,
+  })
+}
+
+async function handleLogin(request: Request, env: Env): Promise<Response> {
+  const ip = request.headers.get('CF-Connecting-IP') || 'unknown'
+  const windowStart = new Date(Date.now() - LOGIN_WINDOW_MINUTES * 60_000).toISOString().replace('T', ' ').slice(0, 19)
+  const fails = await env.DB.prepare('SELECT COUNT(*) AS n FROM login_attempts WHERE ip = ? AND ts > ?')
+    .bind(ip, windowStart)
+    .first<{ n: number }>()
+  if ((fails?.n ?? 0) >= LOGIN_MAX_FAILS) {
+    return json(request, { error: 'too many failed attempts, try again later' }, 429)
+  }
+  const body = (await request.json().catch(() => ({}))) as { password?: string; totp?: string }
+  const hash = await getConfigValue(env, 'admin:password_hash')
+  const secret = await getConfigValue(env, 'admin:totp_secret')
+  const ok =
+    !!hash &&
+    !!secret &&
+    !!body.password &&
+    !!body.totp &&
+    (await verifyPassword(body.password, hash)) &&
+    (await verifyTotp(secret, body.totp))
+  if (!ok) {
+    await env.DB.prepare('INSERT INTO login_attempts (ip) VALUES (?)').bind(ip).run()
+    await audit(env, 'admin.login_failed', ip)
+    return json(request, { error: 'invalid password or code' }, 401)
+  }
+  await env.DB.prepare('DELETE FROM login_attempts WHERE ip = ?').bind(ip).run()
+  await audit(env, 'admin.login', ip)
+  const token = await issueSession(env)
+  return json(request, { ok: true }, 200, { 'Set-Cookie': sessionCookieHeader(token, SESSION_TTL_SECONDS) })
+}
+
+async function readDraft(env: Env): Promise<unknown> {
+  const { results: albums } = await env.DB.prepare('SELECT * FROM albums ORDER BY sort, id').all<Record<string, unknown>>()
+  const out = []
+  for (const album of albums) {
+    const { results: tracks } = await env.DB.prepare('SELECT * FROM tracks WHERE album_id = ? ORDER BY track_no, id')
+      .bind(album.id)
+      .all<Record<string, unknown>>()
+    out.push({ ...album, tracks })
+  }
+  return { albums: out, config: await readPublicConfig(env) }
+}
+
+async function handleAdmin(request: Request, env: Env, path: string): Promise<Response> {
+  // Public admin endpoints (setup + login + status).
+  if (path === '/api/admin/setup' && request.method === 'POST') return handleSetup(request, env)
+  if (path === '/api/admin/login' && request.method === 'POST') return handleLogin(request, env)
+  if (path === '/api/admin/status' && request.method === 'GET') {
+    return json(request, {
+      setupDone: !!(await getConfigValue(env, 'admin:password_hash')),
+      authed: await hasValidSession(request, env),
+    })
+  }
+
+  // Everything else needs a session.
+  if (!(await hasValidSession(request, env))) {
+    return json(request, { error: 'unauthorized' }, 401)
+  }
+
+  if (path === '/api/admin/logout' && request.method === 'POST') {
+    return json(request, { ok: true }, 200, { 'Set-Cookie': sessionCookieHeader('', 0) })
+  }
+  if (path === '/api/admin/draft' && request.method === 'GET') {
+    return json(request, await readDraft(env))
+  }
+
+  const albumMatch = path.match(/^\/api\/admin\/albums\/(.+)$/)
+  if (albumMatch && request.method === 'PUT') {
+    const id = decodeURIComponent(albumMatch[1])
+    const body = (await request.json()) as {
+      artist?: string; title?: string; year?: string; genre?: string
+      folder?: string; cover_key?: string; sort?: number
+      tracks?: { id?: string; title?: string; file_key?: string; track_no?: number }[]
+    }
+    await env.DB.prepare(
+      `INSERT INTO albums (id, artist, title, year, genre, folder, cover_key, sort, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+       ON CONFLICT(id) DO UPDATE SET artist=excluded.artist, title=excluded.title,
+         year=excluded.year, genre=excluded.genre, folder=excluded.folder,
+         cover_key=excluded.cover_key, sort=excluded.sort, updated_at=datetime('now')`,
+    )
+      .bind(id, body.artist ?? '', body.title ?? '', body.year ?? '', body.genre ?? '', body.folder ?? '', body.cover_key ?? '', body.sort ?? 0)
+      .run()
+    if (Array.isArray(body.tracks)) {
+      await env.DB.prepare('DELETE FROM tracks WHERE album_id = ?').bind(id).run()
+      for (const [index, track] of body.tracks.entries()) {
+        await env.DB.prepare('INSERT INTO tracks (id, album_id, title, file_key, track_no) VALUES (?, ?, ?, ?, ?)')
+          .bind(track.id || `${id}:${index + 1}`, id, track.title ?? '', track.file_key ?? '', track.track_no ?? index + 1)
+          .run()
+      }
+    }
+    await audit(env, 'admin.album_save', id)
+    return json(request, { ok: true })
+  }
+  if (albumMatch && request.method === 'DELETE') {
+    const id = decodeURIComponent(albumMatch[1])
+    await env.DB.prepare('DELETE FROM tracks WHERE album_id = ?').bind(id).run()
+    await env.DB.prepare('DELETE FROM albums WHERE id = ?').bind(id).run()
+    await audit(env, 'admin.album_delete', id)
+    return json(request, { ok: true })
+  }
+
+  if (path === '/api/admin/config' && request.method === 'PUT') {
+    const body = (await request.json()) as Record<string, string>
+    for (const [key, value] of Object.entries(body)) {
+      if (key.startsWith('admin:')) continue // credentials are not editable here
+      await setConfigValue(env, key, String(value ?? ''))
+    }
+    await audit(env, 'admin.config_save', Object.keys(body).join(','))
+    return json(request, { ok: true })
+  }
+
+  if (path === '/api/admin/upload' && request.method === 'POST') {
+    const form = await request.formData()
+    const file = form.get('file')
+    if (!(file instanceof File)) return json(request, { error: 'file field required' }, 400)
+    const safeName = file.name.replace(/[^\w.\-]+/g, '_')
+    const key = `uploads/${Date.now()}-${safeName}`
+    await env.MEDIA.put(key, file.stream(), {
+      httpMetadata: { contentType: file.type || 'application/octet-stream' },
+    })
+    await audit(env, 'admin.upload', key)
+    const url = new URL(request.url)
+    return json(request, { key, url: `${url.origin}/media/${key}` })
+  }
+
+  if (path === '/api/admin/publish' && request.method === 'POST') {
+    const body = (await request.json().catch(() => ({}))) as { note?: string }
+    const versionId = await publishSnapshots(env, body.note ?? '')
+    await audit(env, 'admin.publish', `v${versionId} ${body.note ?? ''}`)
+    return json(request, { ok: true, versionId })
+  }
+
+  if (path === '/api/admin/versions' && request.method === 'GET') {
+    const { results } = await env.DB.prepare(
+      'SELECT id, note, snapshot_key, created_at FROM publish_versions ORDER BY id DESC',
+    ).all()
+    return json(request, { versions: results })
+  }
+
+  if (path === '/api/admin/rollback' && request.method === 'POST') {
+    const body = (await request.json()) as { versionId?: number }
+    const row = await env.DB.prepare('SELECT snapshot_key FROM publish_versions WHERE id = ?')
+      .bind(body.versionId ?? 0)
+      .first<{ snapshot_key: string }>()
+    if (!row) return json(request, { error: 'version not found' }, 404)
+    const library = await env.MEDIA.get(row.snapshot_key)
+    const config = await env.MEDIA.get(row.snapshot_key.replace('library-', 'config-'))
+    if (!library || !config) return json(request, { error: 'snapshot files missing' }, 410)
+    const meta = { httpMetadata: { contentType: 'application/json' } }
+    await env.MEDIA.put(LIBRARY_SNAPSHOT_KEY, await library.text(), meta)
+    await env.MEDIA.put(CONFIG_SNAPSHOT_KEY, await config.text(), meta)
+    await audit(env, 'admin.rollback', `v${body.versionId}`)
+    return json(request, { ok: true })
+  }
+
+  if (path === '/api/admin/audit' && request.method === 'GET') {
+    const { results } = await env.DB.prepare(
+      'SELECT id, ts, action, detail FROM audit_log ORDER BY id DESC LIMIT 100',
+    ).all()
+    return json(request, { entries: results })
+  }
+
+  return json(request, { error: 'not found' }, 404)
+}
+
+// ------------------------------------------------------------- router
+
+/** Single entry point shared by the Pages Functions wrappers
+ *  (functions/api/[[route]].ts and functions/media/[[path]].ts). The
+ *  frontend and this API are one Pages deployment: /api and /media are
+ *  same-origin with the site, so sessions are first-party cookies. */
+export async function handleRequest(request: Request, env: Env): Promise<Response> {
+  const url = new URL(request.url)
+  const path = url.pathname
+
+  if (request.method === 'OPTIONS') {
+    return new Response(null, { headers: corsHeaders(request) })
+  }
+
+  if (path === '/api/health') return json(request, { ok: true, service: 'needledrop-api' })
+  if (path === '/api/library' && request.method === 'GET') return serveSnapshot(request, env, LIBRARY_SNAPSHOT_KEY)
+  if (path === '/api/config' && request.method === 'GET') return serveSnapshot(request, env, CONFIG_SNAPSHOT_KEY)
+  if (path.startsWith('/media/') && request.method === 'GET') {
+    return serveMedia(request, env, decodeURIComponent(path.slice('/media/'.length)))
+  }
+  if (path.startsWith('/api/admin/')) return handleAdmin(request, env, path)
+
+  return json(request, { error: 'not found' }, 404)
+}
