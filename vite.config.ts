@@ -26,9 +26,9 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,woff2,png}'],
-        // The two self-hosted Noto Serif SC faces are ~6 MB each —
-        // far over the precache limit and pointless to precache;
-        // they runtime-cache on first use instead (rule below).
+        // The two self-hosted Noto Serif SC faces (GB2312 subsets,
+        // ~1.4 MB each) stay out of the precache; they runtime-cache
+        // on first use instead (rule below).
         globIgnores: ['**/fonts/NotoSerifSC-*.woff2'],
         navigateFallback: '/index.html',
         runtimeCaching: [
