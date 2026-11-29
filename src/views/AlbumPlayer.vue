@@ -295,14 +295,10 @@ async function finishExitFlight() {
   endTransition();
 }
 
-// Ref for the actual HTML audio element
-const audioRef = ref<HTMLAudioElement | null>(null);
-
-// Ref for the scratch sound effect audio element
-const scratchSoundRef = ref<HTMLAudioElement | null>(null);
-
-// Import the needle scratch sound effect file
-import scratchSound from '@/assets/scratch.m4a';
+// The audio elements live in App.vue (session-level, never
+// routed away — see utils/audioElements for why); this view
+// only borrows them through the shared refs.
+import { audioRef, scratchSoundRef } from '../utils/audioElements';
 import { neteaseApi } from '../services/neteaseService';
 import {
   createFlyer,
@@ -854,11 +850,28 @@ watch(
   },
 );
 
+// The shared audio element's events, wired imperatively now
+// that the element itself is rendered by App.vue. The handlers
+// must stay attached while this view is deactivated (browse
+// page): timeupdate/pause/ended keep the store honest while
+// the song plays on across pages.
+const audioEventBindings: Array<[string, EventListener]> = [
+  ['timeupdate', handleTimeUpdate as EventListener],
+  ['loadedmetadata', handleLoadedMetadata as EventListener],
+  ['ended', handleEnded as EventListener],
+  ['play', handlePlay as EventListener],
+  ['pause', handlePause as EventListener],
+  ['error', handleError as EventListener],
+];
+
 // --- Component Lifecycle Hooks ---
 onMounted(() => {
   console.log('[AlbumPlayer] Component Mounted');
-  // Initial volume sync
   if (audioRef.value) {
+      for (const [type, handler] of audioEventBindings) {
+          audioRef.value.addEventListener(type, handler);
+      }
+      // Initial volume sync
       audioRef.value.volume = playerStore.volume;
   }
   // A song queued before this view mounted never trips the
@@ -876,6 +889,11 @@ onMounted(() => {
 
 onUnmounted(() => {
   console.log('[AlbumPlayer] Component Unmounted');
+  if (audioRef.value) {
+      for (const [type, handler] of audioEventBindings) {
+          audioRef.value.removeEventListener(type, handler);
+      }
+  }
   // Remove window resize listener
   window.removeEventListener('resize', checkDeviceType);
   // Consider if we should reset the player state when leaving the page
@@ -886,7 +904,7 @@ onUnmounted(() => {
 
 <template>
   <!-- iPod skin (site.json playerSkin: "ipod", DESIGN.md §5.1b batch 3b).
-       The audio elements below stay mounted for both skins. -->
+       The audio elements live in App.vue and serve both skins. -->
   <IpodPlayer v-if="isIpodSkin" />
 
   <!-- Body area: use specified container and styles -->
@@ -1053,19 +1071,9 @@ onUnmounted(() => {
     </div>
   </div> <!-- End body-container -->
 
-  <!-- Audio element -->
-  <audio
-    ref="audioRef"
-    @timeupdate="handleTimeUpdate"
-    @loadedmetadata="handleLoadedMetadata"
-    @ended="handleEnded"
-    @play="handlePlay"
-    @pause="handlePause"
-    @error="handleError"
-    preload="metadata">
-    Your browser does not support the audio element.
-  </audio>
-  
+  <!-- The audio elements are rendered by App.vue (session-level);
+       this view borrows them via utils/audioElements. -->
+
   <!-- Lyrics: toggle + synced panel (NetEase tracks only) -->
   <button
     v-if="playerStore.lyricLines.length && !isIpodSkin"
@@ -1092,10 +1100,6 @@ onUnmounted(() => {
     </div>
   </aside>
 
-  <!-- Needle scratch sound effect -->
-  <audio ref="scratchSoundRef" :src="scratchSound" preload="auto">
-    Your browser does not support the audio element.
-  </audio>
 </template>
 
 <style scoped>
