@@ -64,6 +64,15 @@ const CONFIG_FIELDS: { key: string; label: string; hint?: string }[] = [
   { key: 'about', label: 'About 文案' },
 ]
 
+// Stored timestamps are UTC text ('YYYY-MM-DD HH:MM:SS'); show
+// them in the viewer's local time instead of raw UTC.
+function fmtTime(ts: string): string {
+  const date = new Date(ts.replace(' ', 'T') + 'Z')
+  if (Number.isNaN(date.getTime())) return ts
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+}
+
 function coverPreview(album: DraftAlbum): string {
   if (!album.cover_key) return ''
   if (/^(https?:)?\/\//i.test(album.cover_key) || album.cover_key.startsWith('/')) return album.cover_key
@@ -216,7 +225,7 @@ async function doPublish() {
 }
 
 async function doRollback(version: PublishVersion) {
-  if (!confirm(`回滚到版本 #${version.id}（${version.created_at}）？`)) return
+  if (!confirm(`回滚到版本 #${version.id}（${fmtTime(version.created_at)}）？`)) return
   const result = await run(() => adminApi.rollback(version.id), `已回滚到 #${version.id}`)
   if (result) await loadAll()
 }
@@ -572,8 +581,8 @@ onMounted(() => {
           <tbody>
             <tr v-for="version in versions" :key="version.id">
               <td class="num">#{{ version.id }}</td>
-              <td>{{ version.created_at }}</td>
-              <td>{{ version.note }}</td>
+              <td class="nowrap">{{ fmtTime(version.created_at) }}</td>
+              <td>{{ version.note || '—' }}</td>
               <td class="row-end"><button class="ghost" @click="doRollback(version)">回滚到此版</button></td>
             </tr>
             <tr v-if="!versions.length"><td class="hint">暂无发布记录</td></tr>
@@ -582,15 +591,18 @@ onMounted(() => {
       </div>
       <div class="card">
         <h4 style="margin-top: 0">审计日志（最近）</h4>
-        <table class="admin-tracks">
-          <tbody>
-            <tr v-for="entry in auditEntries.slice(0, 20)" :key="entry.id">
-              <td>{{ entry.ts }}</td>
-              <td>{{ entry.action }}</td>
-              <td>{{ entry.detail }}</td>
-            </tr>
-          </tbody>
-        </table>
+        <div class="audit-scroll">
+          <table class="admin-tracks audit-table">
+            <thead><tr><th>时间</th><th>动作</th><th>详情</th></tr></thead>
+            <tbody>
+              <tr v-for="entry in auditEntries.slice(0, 20)" :key="entry.id">
+                <td class="nowrap">{{ fmtTime(entry.ts) }}</td>
+                <td class="nowrap">{{ entry.action }}</td>
+                <td class="detail">{{ entry.detail }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </div>
       </div>
     </template>
@@ -834,6 +846,18 @@ label.upload:hover { background: #332d29; }
 .ne-cookie { margin-top: 14px; border-top: 1px solid rgba(255, 255, 255, 0.07); padding-top: 12px; }
 .ne-cookie .row { margin-top: 8px; }
 .ne-cookie input { margin-top: 0; }
+
+/* ---------- publish tab tables ---------- */
+.nowrap { white-space: nowrap; }
+.audit-scroll { max-height: 560px; overflow-y: auto; }
+.audit-table { table-layout: fixed; }
+.audit-table th:nth-child(1), .audit-table td:nth-child(1) { width: 150px; }
+.audit-table th:nth-child(2), .audit-table td:nth-child(2) { width: 132px; }
+.audit-table td.detail { word-break: break-all; color: #b8b2aa; }
+.audit-table thead th {
+  position: sticky; top: 0; z-index: 1;
+  background: rgba(18, 16, 15, 0.97); text-align: left;
+}
 
 /* ---------- polish ---------- */
 .group-title {
