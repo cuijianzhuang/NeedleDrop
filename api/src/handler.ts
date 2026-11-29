@@ -329,14 +329,18 @@ async function handleLogin(request: Request, env: Env): Promise<Response> {
 }
 
 async function readDraft(env: Env): Promise<unknown> {
+  // Two flat queries, grouped in memory — the previous per-album
+  // track query made the admin's first paint wait on N+1 D1
+  // round trips (one per album).
   const { results: albums } = await env.DB.prepare('SELECT * FROM albums ORDER BY sort, id').all<Record<string, unknown>>()
-  const out = []
-  for (const album of albums) {
-    const { results: tracks } = await env.DB.prepare('SELECT * FROM tracks WHERE album_id = ? ORDER BY track_no, id')
-      .bind(album.id)
-      .all<Record<string, unknown>>()
-    out.push({ ...album, tracks })
+  const { results: tracks } = await env.DB.prepare('SELECT * FROM tracks ORDER BY track_no, id').all<Record<string, unknown>>()
+  const byAlbum = new Map<string, Record<string, unknown>[]>()
+  for (const track of tracks) {
+    const list = byAlbum.get(track.album_id as string) ?? []
+    list.push(track)
+    byAlbum.set(track.album_id as string, list)
   }
+  const out = albums.map((album) => ({ ...album, tracks: byAlbum.get(album.id as string) ?? [] }))
   return { albums: out, config: await readPublicConfig(env) }
 }
 
