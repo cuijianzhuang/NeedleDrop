@@ -77,6 +77,18 @@ function sourceChip(a: { id: string }): string {
   if (a.id.startsWith('kugou-')) return '酷狗歌单'
   return ''
 }
+// Select fields whose key was never saved would render blank;
+// fall back to their first option (the sensible default for
+// every option field: vinyl / on / on).
+function applyConfigDefaults() {
+  if (!draft.value) return
+  for (const field of CONFIG_FIELDS) {
+    if (field.options && !draft.value.config[field.key]) {
+      draft.value.config[field.key] = field.options[0].value
+    }
+  }
+}
+
 function colorValue(v: string | undefined): string {
   return /^#[0-9a-f]{6}$/i.test(v ?? '') ? (v as string) : '#000000'
 }
@@ -198,6 +210,7 @@ async function loadAll() {
   const data = await run(() => adminApi.draft())
   if (data) {
     draft.value = data
+    applyConfigDefaults()
     if (!selectedId.value && data.albums.length) selectedId.value = data.albums[0].id
   }
   const v = await run(() => adminApi.versions())
@@ -477,7 +490,10 @@ const syncBusy = ref(false)
 
 async function reloadDraft() {
   const data = await adminApi.draft().catch(() => null)
-  if (data) draft.value = data
+  if (data) {
+    draft.value = data
+    applyConfigDefaults()
+  }
 }
 async function syncSelected() {
   if (!selected.value || syncBusy.value) return
@@ -806,6 +822,7 @@ onMounted(() => {
         </div>
       </div>
 
+      <div class="config-side">
       <!-- NetEase account (QR login for VIP playback) -->
       <div class="card ne-account">
         <h3 class="ne-title"><span class="dot" :class="{ on: neAccounts.length }"></span>网易云账号（音源）<span class="hint">{{ neAccounts.length }} 个</span></h3>
@@ -838,7 +855,7 @@ onMounted(() => {
       </div>
 
         <!-- Meting-API multi-source -->
-        <div class="card ne-account meting-card">
+        <div class="card ne-account">
           <h3 class="ne-title"><span class="dot" :class="{ on: metingUrl && metingHasToken }"></span>Meting-API（多音源）</h3>
           <p class="hint">对接你部署的 OpenMusic-Meting-API：QQ 音乐 / 汽水音乐 / 酷狗音乐的搜索、导入、歌词与播放都走它，各平台账号由它自己管理。Token 只存服务器、绝不下发浏览器；保存地址后需**发布一次**，前台搜索页才显示其他音源。</p>
           <div class="row">
@@ -853,6 +870,7 @@ onMounted(() => {
             <li v-for="r in metingResults" :key="r.server">{{ SOURCE_LABELS[r.server] ?? r.server }}：{{ r.ok ? `可用（搜索到 ${r.count} 首）` : `失败${r.code ? `（${r.code}）` : ''}` }}</li>
           </ul>
         </div>
+      </div>
       </div>
 
       <!-- Publish tab -->
@@ -1075,7 +1093,7 @@ button.block { width: 100%; }
   align-items: start;
 }
 .config-grid { grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); }
-.meting-card { grid-column: 2; }
+.config-side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .publish-grid { grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr); }
 .admin > .card { max-width: 1440px; margin: 0 auto; box-sizing: border-box; }
 
@@ -1189,7 +1207,6 @@ label.upload:hover { background: #332d29; }
 
 @media (max-width: 980px) {
   .config-grid, .publish-grid { grid-template-columns: 1fr; }
-  .meting-card { grid-column: auto; }
 }
 @media (max-width: 760px) {
   .admin-library { grid-template-columns: 1fr; }
