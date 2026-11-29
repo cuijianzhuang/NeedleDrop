@@ -136,6 +136,53 @@ async function refreshStatus() {
   }
 }
 
+// --- album list drag reorder (writes back the sort field) ---
+const dragAlbumId = ref<string | null>(null)
+const dragOverAlbumId = ref<string | null>(null)
+
+function onAlbumDragStart(event: DragEvent, album: DraftAlbum) {
+  dragAlbumId.value = album.id
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('text/plain', album.id)
+  }
+}
+function onAlbumDragOver(event: DragEvent, album: DraftAlbum) {
+  if (!dragAlbumId.value || dragAlbumId.value === album.id) return
+  event.preventDefault()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+  dragOverAlbumId.value = album.id
+}
+async function onAlbumDrop(event: DragEvent, target: DraftAlbum) {
+  event.preventDefault()
+  const sourceId = dragAlbumId.value
+  dragAlbumId.value = null
+  dragOverAlbumId.value = null
+  if (!draft.value || !sourceId || sourceId === target.id) return
+  const albums = draft.value.albums
+  const from = albums.findIndex((a) => a.id === sourceId)
+  const to = albums.findIndex((a) => a.id === target.id)
+  if (from < 0 || to < 0) return
+  const [moved] = albums.splice(from, 1)
+  albums.splice(to, 0, moved)
+  const changed: DraftAlbum[] = []
+  albums.forEach((a, i) => {
+    if (a.sort !== i) {
+      a.sort = i
+      changed.push(a)
+    }
+  })
+  if (changed.length) {
+    await run(async () => {
+      for (const a of changed) await adminApi.saveAlbum(a)
+    }, '排序已保存')
+  }
+}
+function onAlbumDragEnd() {
+  dragAlbumId.value = null
+  dragOverAlbumId.value = null
+}
+
 async function loadAll() {
   const data = await run(() => adminApi.draft())
   if (data) {
@@ -474,16 +521,22 @@ onMounted(() => {
       <!-- Library tab -->
       <div v-if="tab === 'library'" class="admin-library">
         <aside class="admin-albums card">
-          <div class="albums-head"><span>专辑</span><span class="hint">{{ draft.albums.length }} 张</span></div>
+          <div class="albums-head"><span>专辑</span><span class="hint">{{ draft.albums.length }} 张 · 拖动排序</span></div>
           <button class="primary block" @click="newAlbum">+ 新建专辑</button>
           <button
             v-for="album in draft.albums"
             :key="album.id"
             class="admin-album-item"
-            :class="{ active: album.id === selectedId }"
+            :class="{ active: album.id === selectedId, dragging: dragAlbumId === album.id, 'drag-over': dragOverAlbumId === album.id }"
+            draggable="true"
             @click="selectedId = album.id"
+            @dragstart="onAlbumDragStart($event, album)"
+            @dragover="onAlbumDragOver($event, album)"
+            @drop="onAlbumDrop($event, album)"
+            @dragend="onAlbumDragEnd"
           >
-            <img v-if="coverPreview(album)" :src="coverPreview(album)" alt="" />
+            <span class="drag-grip" title="拖动排序">⠿</span>
+            <img v-if="coverPreview(album)" :src="coverPreview(album)" alt="" draggable="false" />
             <span class="album-meta">
               <span class="album-line1">{{ album.title || '未命名专辑' }}</span>
               <span class="album-line2">{{ album.artist }}<span v-if="album.year"> · {{ album.year }}</span><span v-if="album.genre"> · {{ album.genre }}</span></span>
@@ -853,6 +906,10 @@ button.block { width: 100%; }
 }
 .admin-album-item:hover { background: rgba(255, 255, 255, 0.045); }
 .admin-album-item.active { border-color: rgba(229, 45, 39, 0.5); background: rgba(229, 45, 39, 0.09); }
+.admin-album-item.dragging { opacity: 0.35; }
+.admin-album-item.drag-over { box-shadow: inset 0 2px 0 #e52d27; }
+.drag-grip { cursor: grab; color: #6f6a61; font-size: 13px; flex: none; padding: 0 1px; }
+.drag-grip:active { cursor: grabbing; }
 .admin-album-item img { width: 42px; height: 42px; object-fit: cover; border-radius: 8px; flex: none; box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4); }
 .album-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .admin-album-item small { display: block; color: #8f8a84; margin-top: 2px; }
