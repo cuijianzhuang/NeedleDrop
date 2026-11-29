@@ -62,11 +62,11 @@ export const sourceApi = {
     call<SourceCollection>(`/playlist?server=${server}&id=${encodeURIComponent(id)}`),
   lyric: (server: SourceServer, id: string) =>
     call<{ lyric: string; tlyric: string }>(`/lyric?server=${server}&id=${encodeURIComponent(id)}`),
-  songUrl: async (server: SourceServer, id: string): Promise<string | null> => {
-    const data = await call<{ url: string | null }>(
+  songUrl: async (server: SourceServer, id: string): Promise<{ url: string | null; cover: string | null }> => {
+    const data = await call<{ url: string | null; cover?: string | null }>(
       `/song-url?server=${server}&id=${encodeURIComponent(id)}`,
     )
-    return data.url
+    return { url: data.url, cover: data.cover ?? null }
   },
 }
 
@@ -86,6 +86,7 @@ function toSong(server: SourceServer, item: SourceSongItem, index: number): Song
     title: item.artists ? `${item.name} — ${item.artists}` : item.name,
     track: index + 1,
     src: ref,
+    coverSrc: item.cover || undefined,
   }
 }
 

@@ -60,6 +60,12 @@ onUnmounted(() => document.body.classList.remove('ipod-mode'));
 const albumId = computed(() => props.albumId || route.params.albumId as string);
 const localCurrentAlbum = ref<Album | null>(null); // Keep a local ref for initial load
 
+// Cover shown on stage: the current song's own cover when the
+// source provides one (playlists!), else the album cover.
+const displayCoverSrc = computed(
+  () => playerStore.currentCoverSrc || (localCurrentAlbum.value || currentAlbumFromStore.value)?.coverSrc || '',
+);
+
 // Tracks if playback has started, to prevent the tone arm from jumping back to the start when changing tracks
 const hasStartedPlaying = ref(false);
 // Stores the index of the previous track to detect song changes
@@ -413,12 +419,13 @@ async function resolvePlayableSrc(src: string): Promise<string> {
   const sourceRef = parseSourceRef(src)
   if (!src.startsWith('netease:') && !sourceRef) return src
   try {
-    const url = src.startsWith('netease:')
+    const result = src.startsWith('netease:')
       ? await neteaseApi.songUrl(Number(src.slice('netease:'.length)))
       : await sourceApi.songUrl(sourceRef!.server, sourceRef!.id)
-    if (url) {
+    if (result?.cover) playerStore.setResolvedCover(src, result.cover)
+    if (result?.url) {
       unavailableStreak = 0
-      return url
+      return result.url
     }
   } catch (error) {
     console.error('[AlbumPlayer] URL resolution failed:', error)
@@ -983,7 +990,7 @@ onUnmounted(() => {
 
   <!-- Body area: use specified container and styles -->
   <div v-else class="body-container flex items-center justify-center overflow-visible pt-[120px] pl-[60px] pr-[60px] pb-[60px]">
-    <CoverBackdrop :src="(localCurrentAlbum || currentAlbumFromStore)?.coverSrc" />
+    <CoverBackdrop :src="displayCoverSrc" />
     <!-- Loading state -->
     <div v-if="!localCurrentAlbum && !currentAlbumFromStore" class="loading-state">
       <p>Loading Album...</p>
@@ -999,7 +1006,7 @@ onUnmounted(() => {
           <div ref="coverWrapRef" class="cover" style="overflow: visible; padding-top: 25px;">
             <router-link to="/" class="cover-link">
               <img 
-                :src="(localCurrentAlbum || currentAlbumFromStore)?.coverSrc" 
+                :src="displayCoverSrc" 
                 :alt="(localCurrentAlbum || currentAlbumFromStore)?.title" 
                 class="album-cover"
                 ref="coverImgRef"
@@ -1009,7 +1016,7 @@ onUnmounted(() => {
 
           <!-- Record and tone arm container: player-record -->
           <div ref="recordRef" class="player-record" :class="{ 'playing': playerStore.isPlaying }"
-               :style="{ '--album-cover-url': `url('${(localCurrentAlbum || currentAlbumFromStore)?.coverSrc}')` }">
+               :style="{ '--album-cover-url': `url('${displayCoverSrc}')` }">
             <!-- Record combination container -->
             <div
               class="record-container"
@@ -1055,7 +1062,7 @@ onUnmounted(() => {
           </button>
 
           <!-- Track info container -->
-          <div class="info-container" title="选择曲目" @click="panelTab = 'tracks'">
+          <div class="info-container" title="选择曲目" @click="panelTab = panelTab === 'tracks' ? null : 'tracks'">
             <!-- Outer frame SVG -->
             <img :src="infoOuterSvg" class="info-frame" width="160" height="70" alt="Info Frame">
             

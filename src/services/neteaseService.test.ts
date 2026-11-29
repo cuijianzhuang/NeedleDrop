@@ -43,3 +43,20 @@ describe('album builders', () => {
     expect(album.songs).toHaveLength(2)
   })
 })
+
+describe('per-song covers', () => {
+  const songs = [
+    { id: 111, name: 'A', artists: 'X', album: 'AL', cover: 'https://p.example/a.jpg', duration: 200 },
+    { id: 222, name: 'B', artists: 'X', album: 'AL', cover: 'https://p.example/b.jpg', duration: 180 },
+  ]
+  it('queue albums keep each song cover for the player stage', () => {
+    const album = songsToQueueAlbum(songs, '队列')
+    expect(album.coverSrc).toBe('https://p.example/a.jpg')
+    expect(album.songs[0].coverSrc).toBe('https://p.example/a.jpg')
+    expect(album.songs[1].coverSrc).toBe('https://p.example/b.jpg')
+  })
+  it('collection albums keep per-song covers too', () => {
+    const album = collectionToAlbum({ id: 7, name: '歌单', creator: 'C', cover: 'https://p.example/pl.jpg', songs })
+    expect(album.songs[1].coverSrc).toBe('https://p.example/b.jpg')
+  })
+})

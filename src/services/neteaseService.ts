@@ -48,9 +48,9 @@ export const neteaseApi = {
   album: (id: number) => call<NeteaseCollection>(`/album?id=${id}`),
   lyric: (id: number) => call<{ lyric: string; tlyric: string }>(`/lyric?id=${id}`),
   fm: () => call<{ songs: NeteaseSongItem[] }>('/fm'),
-  songUrl: async (id: number): Promise<string | null> => {
-    const data = await call<{ url: string | null }>(`/song-url?id=${id}`)
-    return data.url
+  songUrl: async (id: number): Promise<{ url: string | null; cover: string | null }> => {
+    const data = await call<{ url: string | null; cover?: string | null }>(`/song-url?id=${id}`)
+    return { url: data.url, cover: data.cover ?? null }
   },
 }
 
@@ -81,6 +81,7 @@ function toSong(item: NeteaseSongItem, index: number): Song {
     title: item.artists ? `${item.name} — ${item.artists}` : item.name,
     track: index + 1,
     src: `netease:${item.id}`,
+    coverSrc: item.cover || undefined,
   }
 }
 

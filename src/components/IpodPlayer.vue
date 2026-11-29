@@ -130,7 +130,7 @@
           <div class="ipod-cover-wrap">
             <img
               v-if="album"
-              :src="album.coverSrc"
+              :src="playerStore.currentCoverSrc || album.coverSrc"
               :alt="`${album.title} cover`"
               class="ipod-cover"
               draggable="false"
