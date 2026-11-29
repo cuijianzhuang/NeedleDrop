@@ -838,7 +838,7 @@ onMounted(() => {
       </div>
 
         <!-- Meting-API multi-source -->
-        <div class="card ne-account">
+        <div class="card ne-account meting-card">
           <h3 class="ne-title"><span class="dot" :class="{ on: metingUrl && metingHasToken }"></span>Meting-API（多音源）</h3>
           <p class="hint">对接你部署的 OpenMusic-Meting-API：QQ 音乐 / 汽水音乐 / 酷狗音乐的搜索、导入、歌词与播放都走它，各平台账号由它自己管理。Token 只存服务器、绝不下发浏览器；保存地址后需**发布一次**，前台搜索页才显示其他音源。</p>
           <div class="row">
@@ -1075,6 +1075,7 @@ button.block { width: 100%; }
   align-items: start;
 }
 .config-grid { grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); }
+.meting-card { grid-column: 2; }
 .publish-grid { grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr); }
 .admin > .card { max-width: 1440px; margin: 0 auto; box-sizing: border-box; }
 
@@ -1188,6 +1189,7 @@ label.upload:hover { background: #332d29; }
 
 @media (max-width: 980px) {
   .config-grid, .publish-grid { grid-template-columns: 1fr; }
+  .meting-card { grid-column: auto; }
 }
 @media (max-width: 760px) {
   .admin-library { grid-template-columns: 1fr; }
