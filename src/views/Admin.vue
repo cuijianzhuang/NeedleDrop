@@ -41,6 +41,12 @@ const selected = computed<DraftAlbum | null>(
   () => draft.value?.albums.find((a) => a.id === selectedId.value) ?? null,
 )
 
+const CONFIG_GROUPS: { title: string; keys: string[] }[] = [
+  { title: '基本信息', keys: ['title', 'subtitle', 'description', 'authorName', 'authorUrl', 'baseUrl', 'about'] },
+  { title: '播放与统计', keys: ['mediaBaseUrl', 'playerSkin', 'wheelColor', 'neteaseEnabled', 'statsApiUrl', 'umamiSrc', 'umamiWebsiteId'] },
+]
+const configGroupFields = (keys: string[]) => CONFIG_FIELDS.filter((f) => keys.includes(f.key))
+
 const CONFIG_FIELDS: { key: string; label: string; hint?: string }[] = [
   { key: 'title', label: '站名' },
   { key: 'subtitle', label: '副标题' },
@@ -404,7 +410,7 @@ onMounted(() => {
 
       <!-- NetEase import -->
       <div v-if="tab === 'library'" class="card ne-import">
-        <h3 class="ne-title">从网易云导入</h3>
+        <div class="row ne-head"><h3 class="ne-title">从网易云导入</h3><span class="spacer"></span><span class="hint">导入为草稿，发布后才上线</span></div>
         <div class="row">
           <input v-model="neLink" class="grow" placeholder="粘贴歌单 / 专辑链接或 ID" />
           <select v-model="neKind">
@@ -427,6 +433,7 @@ onMounted(() => {
       <!-- Library tab -->
       <div v-if="tab === 'library'" class="admin-library">
         <aside class="admin-albums card">
+          <div class="albums-head"><span>专辑</span><span class="hint">{{ draft.albums.length }} 张</span></div>
           <button class="primary block" @click="newAlbum">+ 新建专辑</button>
           <button
             v-for="album in draft.albums"
@@ -447,6 +454,7 @@ onMounted(() => {
             <div>
               <h3>{{ selected.title || '未命名专辑' }}</h3>
               <p class="hint">{{ selected.artist }}<span v-if="selected.year"> · {{ selected.year }}</span> · {{ selected.tracks.length }} 首</p>
+              <p class="chip-row"><span class="chip">{{ selected.folder }}</span><span class="chip">ID {{ selected.id }}</span></p>
             </div>
           </div>
           <div class="admin-fields">
@@ -499,13 +507,16 @@ onMounted(() => {
       <!-- Config tab -->
       <div v-else-if="tab === 'config'" class="tab-grid config-grid">
       <div class="card">
-        <div class="admin-fields">
-          <label v-for="field in CONFIG_FIELDS" :key="field.key" :class="{ wide: field.key === 'about' }">
-            {{ field.label }}<span v-if="field.hint" class="hint">（{{ field.hint }}）</span>
-            <textarea v-if="field.key === 'about'" v-model="draft.config[field.key]" rows="5"></textarea>
-            <input v-else v-model="draft.config[field.key]" />
-          </label>
-        </div>
+        <template v-for="group in CONFIG_GROUPS" :key="group.title">
+          <h4 class="group-title">{{ group.title }}</h4>
+          <div class="admin-fields">
+            <label v-for="field in configGroupFields(group.keys)" :key="field.key" :class="{ wide: field.key === 'about' }">
+              {{ field.label }}<span v-if="field.hint" class="hint">（{{ field.hint }}）</span>
+              <textarea v-if="field.key === 'about'" v-model="draft.config[field.key]" rows="5"></textarea>
+              <input v-else v-model="draft.config[field.key]" />
+            </label>
+          </div>
+        </template>
         <div class="admin-actions">
           <span class="spacer"></span>
           <button class="primary" :disabled="busy" @click="saveConfig">保存配置</button>
@@ -514,7 +525,7 @@ onMounted(() => {
 
       <!-- NetEase account (QR login for VIP playback) -->
       <div class="card ne-account">
-        <h3 class="ne-title">网易云账号</h3>
+        <h3 class="ne-title"><span class="dot" :class="{ on: neAccount }"></span>网易云账号</h3>
         <div v-if="neAccount" class="row">
           <img v-if="neAccount.avatar" :src="neAccount.avatar" alt="" class="ne-avatar" />
           <span>{{ neAccount.nickname }}<span v-if="neAccount.vipType" class="ne-vip">VIP</span></span>
@@ -552,6 +563,7 @@ onMounted(() => {
         </div>
         <h4>历史版本</h4>
         <table class="admin-tracks">
+          <thead><tr><th>版本</th><th>时间</th><th>备注</th><th></th></tr></thead>
           <tbody>
             <tr v-for="version in versions" :key="version.id">
               <td class="num">#{{ version.id }}</td>
@@ -612,7 +624,7 @@ select {
   width: auto;
   max-width: 100%;
   margin-top: 6px;
-  background: rgba(10, 9, 9, 0.85);
+  background: rgba(255, 255, 255, 0.045);
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 10px;
   color: #f4f4f6;
@@ -624,7 +636,7 @@ input, textarea {
   display: block;
   width: 100%;
   margin-top: 6px;
-  background: rgba(10, 9, 9, 0.85);
+  background: rgba(255, 255, 255, 0.045);
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 10px;
   color: #f4f4f6;
@@ -653,7 +665,9 @@ button {
 }
 button:hover { background: #332d29; }
 button:active { transform: translateY(1px); }
-button.primary { background: #d42a24; border-color: #d42a24; color: #fff; font-weight: 600; }
+button.primary { background: #d42a24; border-color: #d42a24; color: #fff; font-weight: 600; box-shadow: 0 6px 16px rgba(212, 42, 36, 0.22); }
+input::placeholder, textarea::placeholder { color: #6f6a63; }
+button:focus-visible { outline: 2px solid rgba(229, 45, 39, 0.65); outline-offset: 1px; }
 button.primary:hover { background: #e52d27; }
 button.ghost { background: transparent; border-color: transparent; color: #9a9aa5; }
 button.ghost:hover { background: rgba(255, 255, 255, 0.06); color: #ececf0; }
@@ -815,6 +829,41 @@ label.upload:hover { background: #332d29; }
 .ne-cookie { margin-top: 14px; border-top: 1px solid rgba(255, 255, 255, 0.07); padding-top: 12px; }
 .ne-cookie .row { margin-top: 8px; }
 .ne-cookie input { margin-top: 0; }
+
+/* ---------- polish ---------- */
+.group-title {
+  font-size: 13px; font-weight: 700; letter-spacing: 0.08em; color: #e8e2d9;
+  margin: 20px 0 12px; padding-left: 9px; border-left: 3px solid #d42a24;
+}
+.group-title:first-child { margin-top: 0; }
+.albums-head {
+  display: flex; justify-content: space-between; align-items: baseline;
+  font-size: 13px; font-weight: 700; letter-spacing: 0.08em; color: #e8e2d9;
+  padding: 0 2px 2px;
+}
+.chip-row { display: flex; gap: 6px; margin-top: 7px; }
+.chip {
+  font-size: 11px; color: #b8b2aa; background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 999px; padding: 2px 9px;
+  max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.dot {
+  display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+  background: #6f6a63; margin-right: 8px; vertical-align: 1px;
+}
+.dot.on { background: #4ade80; box-shadow: 0 0 8px rgba(74, 222, 128, 0.7); }
+.ne-head { margin-bottom: 12px; }
+.ne-head .ne-title { margin: 0; }
+.ne-qr img { background: #fff; padding: 10px; box-sizing: border-box; }
+.editor-cover { width: 72px; height: 72px; }
+.admin-album-item img { width: 46px; height: 46px; }
+.admin-tracks td, .admin-tracks th { padding-top: 5px; padding-bottom: 5px; }
+.auth-card { border-top: 2px solid rgba(229, 45, 39, 0.55); }
+.admin::-webkit-scrollbar, .admin-albums::-webkit-scrollbar { width: 10px; }
+.admin::-webkit-scrollbar-thumb, .admin-albums::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14); border-radius: 8px; border: 2px solid transparent; background-clip: content-box;
+}
+.admin::-webkit-scrollbar-track, .admin-albums::-webkit-scrollbar-track { background: transparent; }
 
 @media (max-width: 980px) {
   .config-grid, .publish-grid { grid-template-columns: 1fr; }
