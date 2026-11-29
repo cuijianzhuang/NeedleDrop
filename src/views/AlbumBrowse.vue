@@ -31,6 +31,7 @@
     <!-- Cover Flow view -->
     <CoverFlow
       v-else-if="view === 'flow'"
+      ref="coverFlowRef"
       :albums="hitAlbums"
       @select="openAlbum"
     />
@@ -64,14 +65,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onActivated, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import CoverFlow from '../components/CoverFlow.vue'
 import { useLibraryStore } from '../store/libraryStore'
 import { usePlayerStore } from '../store/playerStore'
 import { groupAlbumsByArtist, searchAlbums, type SearchHit } from '../utils/libraryView'
 import type { Album } from '../services/musicService'
-import { startBrowseToPlayer } from '../utils/pageTransition'
+import { flyOutOfBrowse, pageTransition, prefersReducedMotion } from '../utils/pageTransition'
 
 const VIEW_KEY = 'needledrop:browseView'
 
@@ -80,6 +81,7 @@ const route = useRoute()
 const libraryStore = useLibraryStore()
 const playerStore = usePlayerStore()
 
+const coverFlowRef = ref<InstanceType<typeof CoverFlow> | null>(null)
 const query = ref('')
 const view = ref<'flow' | 'grid'>(
   route.query.view === 'grid'
@@ -110,21 +112,38 @@ function trackHint(album: Album): string {
   return ''
 }
 
-function openAlbum(
+async function openAlbum(
   album: Album,
   rect?: { left: number; top: number; width: number; height: number },
 ) {
   const hit = hitByAlbumId.value.get(album.id)
   const track = hit?.matchedTrackIndex
-  // Desktop only: fly the clicked cover into the player (the
-  // reference's browseToPlayer hand-off). The player registers
-  // its cover rect with the overlay; mobile goes straight in.
-  if (rect && window.innerWidth > 768 && window.innerHeight > 500) startBrowseToPlayer(rect, album.coverSrc)
+  // Desktop only, the reference's choreography: the other covers
+  // scatter, the clicked cover flies to the viewport centre, and
+  // only then does the route change — the player lands the flyer
+  // on its own cover. Mobile / reduced motion go straight in.
+  if (rect && window.innerWidth > 768 && window.innerHeight > 500 && !prefersReducedMotion()) {
+    const parts = coverFlowRef.value?.flightParts()
+    if (parts) await flyOutOfBrowse(parts, album.coverSrc, rect)
+  }
   router.push({
     path: `/album/${album.id}`,
     query: track !== null && track !== undefined ? { track: String(track + 1) } : {},
   })
 }
+
+// Returning from the player: once the exit flight ends the
+// transition, fade the covers back in; if we reappear with no
+// flight in progress, clear any scatter a cancelled flight left.
+watch(
+  () => pageTransition.phase,
+  (phase, prev) => {
+    if (phase === 'idle' && prev === 'to-browse') coverFlowRef.value?.fadeInItems()
+  },
+)
+onActivated(() => {
+  if (pageTransition.phase === 'idle') coverFlowRef.value?.resetItems()
+})
 
 function handleImageError(event: Event) {
   const img = event.target as HTMLImageElement

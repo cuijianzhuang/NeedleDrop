@@ -123,67 +123,176 @@ const toneArmRotation = computed(() => {
   return startAngle + (totalProgress * totalRotationAngle);
 });
 
-// --- Page-transition choreography (reference timings) -------------
-// Entrance: the cover slides in from +200px while settling into
-// its -5deg pose and the record slides out of the sleeve (.6s
-// ease-in-out keyframes below); the tone arm swings in last via
-// armExtra riding the arm's own .5s transform transition (parked
-// offset -15deg, released after a .3s delay). When the browse
-// Cover Flow flew the cover here (pageTransition), the entrance
-// is skipped instead: we register our cover's unrotated box with
-// the overlay and stay hidden until it lands.
+// --- Page-transition choreography (the reference's, 1:1) ----------
+// Browse -> player: the browse flew the cover to the viewport
+// centre (see pageTransition.flyOutOfBrowse); here we land the
+// flyer on our cover's unrotated box (350ms), then run the entry
+// set-piece — record slides out of the sleeve (400ms), tone arm
+// swings in from -30deg (300ms), controls fade up (200ms).
+// Direct entry keeps the CSS keyframes for cover + record and
+// does arm + controls in WAAPI, like the reference. The exit
+// (onBeforeRouteLeave below) dips the cover, swings the arm
+// away, fades the controls, sleeves the record at +260ms, then
+// swaps the cover for a flyer back to the browse centre.
 const coverImgRef = ref<HTMLImageElement | null>(null);
+const coverWrapRef = ref<HTMLElement | null>(null);
+const recordRef = ref<HTMLElement | null>(null);
+const armRef = ref<HTMLElement | null>(null);
+const controlsRef = ref<HTMLElement | null>(null);
 const enterAnim = ref(false);
-const leavingAnim = ref(false);
-const armExtra = ref(0);
 const flightActive = computed(() => pageTransition.phase === 'to-player');
 let lastEnterAt = 0;
 
-function playEnterAnimation() {
+function unrotatedCoverBox(): RectLike | null {
+  const el = coverImgRef.value;
+  if (!el || !el.offsetWidth) return null;
+  const r = el.getBoundingClientRect();
+  return {
+    left: r.left + r.width / 2 - el.offsetWidth / 2,
+    top: r.top + r.height / 2 - el.offsetHeight / 2,
+    width: el.offsetWidth,
+    height: el.offsetHeight,
+  };
+}
+
+/** WAAPI fills and the cover's forced-hidden state survive on
+ *  the kept-alive elements while deactivated; clear them before
+ *  any entrance so a stale exit pose never flashes. */
+function clearStaleAnimations() {
+  for (const el of [coverWrapRef.value, recordRef.value, armRef.value, controlsRef.value]) {
+    el?.getAnimations().forEach((a) => a.cancel());
+  }
+  if (coverWrapRef.value) coverWrapRef.value.style.zIndex = '';
+  if (coverImgRef.value) coverImgRef.value.style.visibility = '';
+}
+
+function animateArmIn(duration: number, delay: number) {
+  const arm = armRef.value;
+  if (!arm) return;
+  arm.getAnimations().forEach((a) => a.cancel());
+  const anim = arm.animate(
+    [{ transform: 'rotate(-30deg)' }, { transform: `rotate(${toneArmRotation.value}deg)` }],
+    { duration, delay, easing: 'ease-out', fill: 'backwards' },
+  );
+  anim.finished.then(() => anim.cancel()).catch(() => {});
+}
+
+function fadeUpControls() {
+  controlsRef.value?.animate(
+    [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'translateY(0px)' }],
+    { duration: 200, easing: 'ease-out' },
+  );
+}
+
+function playEntrySetPiece() {
+  recordRef.value?.animate(
+    [{ transform: 'translateX(-120px)' }, { transform: 'translateX(0px)' }],
+    { duration: 400, easing: 'cubic-bezier(0.2, 0, 0, 1)' },
+  );
+  animateArmIn(300, 0);
+  fadeUpControls();
+}
+
+async function playEnterAnimation() {
   if (isIpodSkin.value) return;
   const now = Date.now();
   if (now - lastEnterAt < 150) return; // onMounted + onActivated both fire
   lastEnterAt = now;
-  if (pageTransition.phase === 'to-player') {
-    nextTick(() => {
-      const el = coverImgRef.value;
-      if (!el) return;
-      const r = el.getBoundingClientRect();
-      registerPlayerCoverRect({
-        left: r.left + r.width / 2 - el.offsetWidth / 2,
-        top: r.top + r.height / 2 - el.offsetHeight / 2,
-        width: el.offsetWidth,
-        height: el.offsetHeight,
-      });
-    });
+  clearStaleAnimations();
+  if (pageTransition.phase === 'to-player' && getFlyer()) {
+    await nextTick();
+    const box = unrotatedCoverBox();
+    if (!box) {
+      forceCleanupFlyer();
+      endTransition();
+      return;
+    }
+    await landFlyer(box);
+    endTransition();
+    playEntrySetPiece();
     return;
   }
   enterAnim.value = false;
-  armExtra.value = -15;
   requestAnimationFrame(() => {
     enterAnim.value = true;
-    setTimeout(() => { armExtra.value = 0; }, 300);
+    animateArmIn(400, 300);
+    fadeUpControls();
     setTimeout(() => { enterAnim.value = false; }, 800);
   });
 }
 onMounted(playEnterAnimation);
 onActivated(playEnterAnimation);
 
-// Leaving back to the browse plays the reverse choreography
-// (cover out, record back into the sleeve, arm swings away)
-// before the route actually changes.
-onBeforeRouteLeave((to) => {
-  if (pageTransition.phase === 'to-player') endTransition();
-  if (isIpodSkin.value || leavingAnim.value || to.path !== '/') return true;
-  leavingAnim.value = true;
-  armExtra.value = -15;
-  return new Promise<boolean>((resolve) => {
-    setTimeout(() => {
-      leavingAnim.value = false;
-      resolve(true);
-    }, 400);
+// Leaving back to the browse: the reference's exit — arm swings
+// away (300ms), controls fade (200ms), the record sleeves away
+// at +260ms, and the cover dips left and back (400ms, the dip
+// bottoming at 35%). After the dip the real cover hides under a
+// flyer that carries it home to the browse centre cover.
+let exitRunning = false;
+onBeforeRouteLeave(async (to) => {
+  if (pageTransition.phase === 'to-player') {
+    forceCleanupFlyer();
+    endTransition();
+  }
+  if (isIpodSkin.value || to.path !== '/' || exitRunning || prefersReducedMotion()) return true;
+  exitRunning = true;
+  pageTransition.phase = 'to-browse';
+  pageTransition.coverSrc = (localCurrentAlbum.value || currentAlbumFromStore.value)?.coverSrc ?? '';
+  const arm = armRef.value;
+  arm?.getAnimations().forEach((a) => a.cancel());
+  arm?.animate(
+    [{ transform: `rotate(${toneArmRotation.value}deg)` }, { transform: 'rotate(-30deg)' }],
+    { duration: 300, easing: 'ease-out', fill: 'forwards' },
+  );
+  controlsRef.value?.animate([{ opacity: 1 }, { opacity: 0 }], {
+    duration: 200,
+    easing: 'ease-out',
+    fill: 'forwards',
   });
+  setTimeout(() => {
+    recordRef.value?.animate(
+      [
+        { transform: 'translate(0px, 0px)', opacity: 1 },
+        { transform: 'translate(-100px, -10px)', opacity: 0 },
+      ],
+      { duration: 200, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' },
+    );
+  }, 260);
+  const wrap = coverWrapRef.value;
+  let dip: Promise<void> = Promise.resolve();
+  if (wrap) {
+    wrap.style.zIndex = '4';
+    dip = wrap
+      .animate(
+        [
+          { transform: 'translateX(0px)', easing: 'ease-in', offset: 0 },
+          { transform: 'translateX(-120px)', easing: 'ease-in-out', offset: 0.35 },
+          { transform: 'translateX(0px)', offset: 1 },
+        ],
+        { duration: 400 },
+      )
+      .finished.then(() => {})
+      .catch(() => {});
+  }
+  await dip;
+  const box = unrotatedCoverBox();
+  if (box && pageTransition.coverSrc) {
+    createFlyer(box, pageTransition.coverSrc, -5);
+    if (coverImgRef.value) coverImgRef.value.style.visibility = 'hidden';
+  }
+  exitRunning = false;
+  void finishExitFlight();
+  return true;
 });
+
+async function finishExitFlight() {
+  await nextTick();
+  await new Promise<void>((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+  );
+  await flyToBrowseCenter();
+  endTransition();
+}
 
 // Ref for the actual HTML audio element
 const audioRef = ref<HTMLAudioElement | null>(null);
@@ -194,7 +303,17 @@ const scratchSoundRef = ref<HTMLAudioElement | null>(null);
 // Import the needle scratch sound effect file
 import scratchSound from '@/assets/scratch.m4a';
 import { neteaseApi } from '../services/neteaseService';
-import { pageTransition, registerPlayerCoverRect, endTransition } from '../utils/pageTransition';
+import {
+  createFlyer,
+  endTransition,
+  flyToBrowseCenter,
+  forceCleanupFlyer,
+  getFlyer,
+  landFlyer,
+  pageTransition,
+  prefersReducedMotion,
+  type RectLike,
+} from '../utils/pageTransition';
 import { activeLyricIndex, parseLyrics, type LyricLine } from '../utils/lyrics';
 
 // --- Lyrics (NetEase tracks) ---
@@ -769,13 +888,13 @@ onUnmounted(() => {
     </div>
     
     <!-- Content area - inside the body container -->
-    <div v-else class="player-content" :class="{ 'enter-anim': enterAnim, leaving: leavingAnim, 'skip-enter': flightActive }" style="overflow: visible;">
+    <div v-else class="player-content" :class="{ 'enter-anim': enterAnim, 'skip-enter': flightActive }" style="overflow: visible;">
       <!-- Outer container: player-all -->
       <div class="player-all">
         <!-- Player view container: player-view -->
         <div class="player-view" style="overflow: visible;">
           <!-- Album cover container: cover -->
-          <div class="cover" style="overflow: visible; padding-top: 25px;">
+          <div ref="coverWrapRef" class="cover" style="overflow: visible; padding-top: 25px;">
             <router-link to="/" class="cover-link">
               <img 
                 :src="(localCurrentAlbum || currentAlbumFromStore)?.coverSrc" 
@@ -787,7 +906,7 @@ onUnmounted(() => {
           </div>
 
           <!-- Record and tone arm container: player-record -->
-          <div class="player-record" :class="{ 'playing': playerStore.isPlaying }"
+          <div ref="recordRef" class="player-record" :class="{ 'playing': playerStore.isPlaying }"
                :style="{ '--album-cover-url': `url('${(localCurrentAlbum || currentAlbumFromStore)?.coverSrc}')` }">
             <!-- Record combination container -->
             <div
@@ -814,8 +933,8 @@ onUnmounted(() => {
               <!-- Record spindle -->
               <div class="record-axis"></div>
             </div>
-            <div class="tone-arm" 
-              :style="{ transform: `rotate(${toneArmRotation + armExtra}deg)` }" 
+            <div ref="armRef" class="tone-arm" 
+              :style="{ transform: `rotate(${toneArmRotation}deg)` }" 
               @click.stop="handlePlayButtonClick"
               title="Click to Play/Pause">
               <img src="@/assets/Tone Arm.svg" alt="Tone Arm" class="tone-arm-svg" />
@@ -824,7 +943,7 @@ onUnmounted(() => {
         </div>
 
         <!-- Playback control buttons container: player-button -->
-        <div class="player-button">
+        <div ref="controlsRef" class="player-button">
           <!-- Center Play/Pause button -->
           <button 
             @click="handlePlayButtonClick" 
@@ -1032,9 +1151,10 @@ onUnmounted(() => {
   opacity: 0.9; /* Slightly reduce opacity to enhance depth */
 }
 
-/* Entrance/exit choreography, ported from the reference player
-   (coverSlideIn/coverRotateIn, slideOutOfSleeve and their Out
-   twins, .6s ease-in-out; exits run .4s). */
+/* Direct-entry choreography, ported from the reference player
+   (coverSlideIn/coverRotateIn + slideOutOfSleeve, .6s
+   ease-in-out). The browse<->player flights and the exit are
+   WAAPI in the script above, as in the reference. */
 .enter-anim .cover { animation: nd-cover-enter 0.6s ease-in-out; }
 .enter-anim .player-record { animation: nd-sleeve-out 0.6s ease-in-out; }
 @keyframes nd-cover-enter {
@@ -1044,16 +1164,6 @@ onUnmounted(() => {
 @keyframes nd-sleeve-out {
   from { transform: translate(-140px, -10px); }
   to { transform: translate(0, 0); }
-}
-.leaving .cover { animation: nd-cover-exit 0.4s ease-in-out forwards; }
-.leaving .player-record { animation: nd-sleeve-in 0.4s ease-in-out forwards; }
-@keyframes nd-cover-exit {
-  from { transform: translateX(0) rotate(0deg); }
-  to { transform: translateX(200px) rotate(5deg); }
-}
-@keyframes nd-sleeve-in {
-  from { transform: translate(0, 0); }
-  to { transform: translate(-140px, -10px); }
 }
 /* While the browse cover is flying here, the real cover waits
    invisible underneath the overlay. */

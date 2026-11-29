@@ -1,5 +1,6 @@
 <template>
   <div
+    ref="rootRef"
     class="coverflow"
     @wheel.prevent="onWheel"
     @pointerdown="onPointerDown"
@@ -52,7 +53,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onActivated, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { Album } from '../services/musicService'
 import {
   clampIndex,
@@ -60,6 +61,7 @@ import {
   transformForOffset,
   wheelSteps,
 } from '../utils/coverFlowMotion'
+import { pageTransition, type FlightParts } from '../utils/pageTransition'
 
 const props = defineProps<{ albums: Album[] }>()
 const emit = defineEmits<{
@@ -71,6 +73,7 @@ const emit = defineEmits<{
  *  transition animates index changes. */
 const centerIndex = ref(0)
 const hoverIndex = ref(-1)
+const rootRef = ref<HTMLElement | null>(null)
 const stageRef = ref<HTMLElement | null>(null)
 const halfWidth = ref(0)
 
@@ -104,6 +107,52 @@ function itemRect(index: number) {
   const r = el.getBoundingClientRect()
   return { left: r.left, top: r.top, width: r.width, height: r.height }
 }
+
+// --- Page-transition hand-off (the reference's flight) -----------
+// The browse publishes the centre cover's rect for the player's
+// exit flight, and exposes the parts the outbound flight needs.
+function publishCenterRect() {
+  const rect = itemRect(centerIndex.value)
+  if (rect) pageTransition.browseCenterRect = rect
+}
+
+function flightParts(): FlightParts | null {
+  const source = itemRefs.get(centerIndex.value)
+  if (!source) return null
+  const others: FlightParts['others'] = []
+  itemRefs.forEach((el, idx) => {
+    if (idx !== centerIndex.value) others.push({ el, dir: idx < centerIndex.value ? -1 : 1 })
+  })
+  return {
+    source,
+    others,
+    caption: rootRef.value?.querySelector('.coverflow-info') ?? null,
+  }
+}
+
+/** Undo a scattered flight: cancel the WAAPI fills and clear the
+ *  inline visibility the outbound flight left behind. */
+function resetItems() {
+  itemRefs.forEach((el, idx) => {
+    el.getAnimations().forEach((a) => a.cancel())
+    // Restore the binding's own visibility (far items are hidden
+    // by it; the flown centre item's was forced to hidden).
+    el.style.visibility = itemStyle(idx).visibility ?? ''
+  })
+  const caption = rootRef.value?.querySelector('.coverflow-info')
+  caption?.getAnimations().forEach((a) => a.cancel())
+}
+
+/** After the exit flight lands: reset, then fade the covers in
+ *  (the reference fades non-transitioning covers in, 300ms). */
+function fadeInItems() {
+  resetItems()
+  itemRefs.forEach((el) => {
+    el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: 'ease-out' })
+  })
+}
+
+defineExpose({ flightParts, resetItems, fadeInItems })
 
 function stepBy(delta: number) {
   centerIndex.value = clampIndex(centerIndex.value + delta, props.albums.length)
@@ -168,11 +217,15 @@ function onKeydown(event: KeyboardEvent) {
   else if (event.key === 'Enter' && focused.value) emit('select', focused.value, itemRect(centerIndex.value))
 }
 
+watch([centerIndex, halfWidth], publishCenterRect)
+
 onMounted(() => {
   measure()
+  publishCenterRect()
   window.addEventListener('resize', measure)
   window.addEventListener('keydown', onKeydown)
 })
+onActivated(publishCenterRect)
 onUnmounted(() => {
   window.removeEventListener('resize', measure)
   window.removeEventListener('keydown', onKeydown)
