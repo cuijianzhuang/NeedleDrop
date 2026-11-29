@@ -648,10 +648,21 @@ function onWheelPointerUp() {
 
 // --- Mouse wheel over the iPod (desktop users reach for it first) ----
 let wheelAccum = 0
+function flashVolumeBar() {
+  adjustingVolume.value = true
+  if (volumeIdleTimer) clearTimeout(volumeIdleTimer)
+  volumeIdleTimer = setTimeout(() => (adjustingVolume.value = false), 1200)
+}
 function onMouseWheel(event: WheelEvent) {
-  if (screen.value === 'now') return
   const delta = Math.abs(event.deltaY) > Math.abs(event.deltaX) ? event.deltaY : event.deltaX
   wheelAccum += delta
+  if (screen.value === 'now') {
+    // On Now Playing the wheel is the volume control, like the
+    // click-wheel drag: up = louder, 5% per notch.
+    while (wheelAccum <= -50) { playerStore.setVolume(playerStore.volume + 0.05); flashVolumeBar(); wheelAccum += 50 }
+    while (wheelAccum >= 50) { playerStore.setVolume(playerStore.volume - 0.05); flashVolumeBar(); wheelAccum -= 50 }
+    return
+  }
   while (wheelAccum >= 50) { moveSelection(1); wheelAccum -= 50 }
   while (wheelAccum <= -50) { moveSelection(-1); wheelAccum += 50 }
 }
