@@ -10,7 +10,7 @@ import {
   type AuditEntry,
   type Draft,
   type DraftAlbum,
-  type NeteaseAccount,
+  type NeteaseAccountPublic,
   type PublishVersion,
 } from '../services/adminApi'
 import { neteaseApi, parseNeteaseLink, type NeteaseCollection } from '../services/neteaseService'
@@ -119,7 +119,7 @@ async function loadAll() {
   if (v) versions.value = v.versions
   const a = await run(() => adminApi.audit())
   if (a) auditEntries.value = a.entries
-  void loadNeAccount()
+  void loadNeAccounts()
 }
 
 async function doSetup() {
@@ -231,7 +231,7 @@ async function doRollback(version: PublishVersion) {
 }
 
 // ------------------------------------------------------------- netease
-const neAccount = ref<NeteaseAccount | null>(null)
+const neAccounts = ref<NeteaseAccountPublic[]>([])
 const neQrImg = ref('')
 const neQrHint = ref('')
 let neQrTimer: ReturnType<typeof setInterval> | null = null
@@ -241,9 +241,20 @@ function stopQrPoll() {
   neQrTimer = null
 }
 
-async function loadNeAccount() {
-  const data = await adminApi.neteaseAccount().catch(() => null)
-  neAccount.value = data?.account ?? null
+async function loadNeAccounts() {
+  const data = await adminApi.neteaseAccounts().catch(() => null)
+  neAccounts.value = data?.accounts ?? []
+}
+
+async function removeNeAccount(a: NeteaseAccountPublic) {
+  if (!confirm(`删除账号「${a.nickname || a.label}」？用它导入的曲目还在，但取链将不再走这个账号。`)) return
+  await run(() => adminApi.neteaseRemoveAccount(a.id), '账号已删除')
+  await loadNeAccounts()
+}
+
+async function makeNePrimary(a: NeteaseAccountPublic) {
+  await run(() => adminApi.neteaseMakePrimary(a.id), '已设为首选账号')
+  await loadNeAccounts()
 }
 
 async function startQrLogin() {
@@ -255,7 +266,7 @@ async function startQrLogin() {
     return
   }
   neQrImg.value = await QRCode.toDataURL(data.qrUrl, { width: 216, margin: 1 })
-  neQrHint.value = '用网易云音乐 App 扫码登录（VIP 账号即享 VIP 播放）'
+  neQrHint.value = '用网易云音乐 App 扫码登录，成功后账号会加入上方列表'
   let session = data.session
   neQrTimer = setInterval(async () => {
     const result = await adminApi.neteaseQrCheck(data.key, session).catch(() => null)
@@ -267,8 +278,8 @@ async function startQrLogin() {
       stopQrPoll()
       neQrImg.value = ''
       neQrHint.value = ''
-      neAccount.value = result.account ?? null
-      notice.value = '网易云登录成功'
+      await loadNeAccounts()
+      notice.value = '网易云账号已添加'
     } else if (result.status === 800) {
       stopQrPoll()
       neQrHint.value = '二维码已过期，点上方按钮重新生成'
@@ -276,20 +287,13 @@ async function startQrLogin() {
   }, 2500)
 }
 
-async function doNeLogout() {
-  stopQrPoll()
-  neQrImg.value = ''
-  await run(() => adminApi.neteaseLogout(), '已退出网易云')
-  neAccount.value = null
-}
-
 const neCookie = ref('')
 async function doNeCookieLogin() {
   const cookie = neCookie.value.trim()
   if (!cookie) return
-  const data = await run(() => adminApi.neteaseCookieLogin(cookie), '网易云登录成功')
+  const data = await run(() => adminApi.neteaseCookieLogin(cookie), '网易云账号已添加')
   if (data) {
-    neAccount.value = data.account
+    await loadNeAccounts()
     neCookie.value = ''
     stopQrPoll()
     neQrImg.value = ''
@@ -539,29 +543,31 @@ onMounted(() => {
 
       <!-- NetEase account (QR login for VIP playback) -->
       <div class="card ne-account">
-        <h3 class="ne-title"><span class="dot" :class="{ on: neAccount }"></span>网易云账号</h3>
-        <div v-if="neAccount" class="row">
-          <img v-if="neAccount.avatar" :src="neAccount.avatar" alt="" class="ne-avatar" />
-          <span>{{ neAccount.nickname }}<span v-if="neAccount.vipType" class="ne-vip">VIP</span></span>
+        <h3 class="ne-title"><span class="dot" :class="{ on: neAccounts.length }"></span>网易云账号（音源）<span class="hint">{{ neAccounts.length }} 个</span></h3>
+        <p class="hint">可添加多个账号：播放取链按列表顺序逐个尝试，某个账号播不了的曲目（VIP 等级、风控）自动换下一个；会话只存服务器，不下发浏览器。</p>
+        <div v-for="(a, i) in neAccounts" :key="a.id" class="row ne-account-row">
+          <img v-if="a.avatar" :src="a.avatar" alt="" class="ne-avatar" />
+          <span>{{ a.nickname || a.label }}<span v-if="a.vipType" class="ne-vip">VIP</span><span v-if="!a.valid" class="chip">已失效</span></span>
+          <span v-if="i === 0" class="chip">首选</span>
           <span class="spacer"></span>
-          <button @click="doNeLogout">退出登录</button>
+          <button v-if="i !== 0" class="ghost" @click="makeNePrimary(a)">设为首选</button>
+          <button class="ghost danger" @click="removeNeAccount(a)">删除</button>
         </div>
-        <div v-else>
+        <p v-if="!neAccounts.length" class="hint">尚未添加账号：VIP 曲目无法播放。用下方扫码或 Cookie 添加第一个账号。</p>
+        <div class="row">
+          <span class="hint">添加账号：</span>
+          <span class="spacer"></span>
+          <button class="primary" @click="startQrLogin">扫码添加</button>
+        </div>
+        <div v-if="neQrImg" class="ne-qr">
+          <img :src="neQrImg" alt="网易云登录二维码" />
+        </div>
+        <p v-if="neQrHint" class="hint">{{ neQrHint }}</p>
+        <div class="ne-cookie">
+          <p class="hint">Cookie 添加（扫码不可用时的备用）：浏览器登录 music.163.com 后，开发者工具 → 应用/存储 → Cookie，复制 MUSIC_U 那条的完整 Cookie，或整段 Cookie 粘贴到这里。</p>
           <div class="row">
-            <span class="hint">未登录：VIP 曲目无法播放。扫码登录后，全站播放都走这个账号的 VIP 权益（会话只存服务器，不下发浏览器）。</span>
-            <span class="spacer"></span>
-            <button class="primary" @click="startQrLogin">扫码登录</button>
-          </div>
-          <div v-if="neQrImg" class="ne-qr">
-            <img :src="neQrImg" alt="网易云登录二维码" />
-          </div>
-          <p v-if="neQrHint" class="hint">{{ neQrHint }}</p>
-          <div class="ne-cookie">
-            <p class="hint">Cookie 登录（扫码不可用时的备用）：浏览器登录 music.163.com 后，开发者工具 → 应用/存储 → Cookie，复制 MUSIC_U 那条的完整 Cookie，或整段 Cookie 粘贴到这里。只存服务器，不下发。</p>
-            <div class="row">
-              <input v-model="neCookie" type="password" class="grow" placeholder="粘贴 Cookie（需含 MUSIC_U）" autocomplete="off" />
-              <button class="primary" :disabled="!neCookie.trim()" @click="doNeCookieLogin">Cookie 登录</button>
-            </div>
+            <input v-model="neCookie" type="password" class="grow" placeholder="粘贴 Cookie（需含 MUSIC_U）" autocomplete="off" />
+            <button class="primary" :disabled="!neCookie.trim()" @click="doNeCookieLogin">Cookie 添加</button>
           </div>
         </div>
       </div>

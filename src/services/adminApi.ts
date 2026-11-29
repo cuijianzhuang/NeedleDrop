@@ -35,6 +35,18 @@ export interface NeteaseAccount {
   vipType: number
 }
 
+/** One entry of the NetEase source-account pool (no cookie —
+ *  those never leave the server). Order is failover order:
+ *  the first entry is the primary account. */
+export interface NeteaseAccountPublic {
+  id: string
+  label: string
+  nickname: string
+  avatar: string
+  vipType: number
+  valid: boolean
+}
+
 export interface PublishVersion {
   id: number
   note: string
@@ -107,6 +119,16 @@ export const adminApi = {
       `/api/admin/netease/qr-check?key=${encodeURIComponent(key)}&session=${encodeURIComponent(session)}`,
     ),
   neteaseAccount: () => call<{ account: NeteaseAccount | null }>('/api/admin/netease/account'),
+  neteaseAccounts: () => call<{ accounts: NeteaseAccountPublic[] }>('/api/admin/netease/accounts'),
+  neteaseAddAccount: (cookie: string, label: string) =>
+    call<{ account: NeteaseAccountPublic }>('/api/admin/netease/accounts', {
+      method: 'POST',
+      body: JSON.stringify({ cookie, label }),
+    }),
+  neteaseRemoveAccount: (id: string) =>
+    call<{ ok: boolean }>(`/api/admin/netease/accounts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  neteaseMakePrimary: (id: string) =>
+    call<{ ok: boolean }>(`/api/admin/netease/accounts/${encodeURIComponent(id)}/primary`, { method: 'POST' }),
   neteaseCookieLogin: (cookie: string) =>
     call<{ account: NeteaseAccount | null }>('/api/admin/netease/cookie', {
       method: 'POST',
