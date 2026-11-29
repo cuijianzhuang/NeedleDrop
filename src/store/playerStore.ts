@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia';
 import type { Album, Song } from '@/services/musicService';
+import type { LyricLine } from '../utils/lyrics';
 import { nextIndexOnEnded, PLAY_MODES, type PlayMode } from '@/utils/libraryView';
 
 const PLAY_MODE_KEY = 'needledrop:playMode';
@@ -40,6 +41,9 @@ interface PlayerState {
   duration: number;
   volume: number;
   playMode: PlayMode;
+  /** Synced lyric lines for the current track (NetEase tracks),
+   *  shared so both skins can render them. */
+  lyricLines: LyricLine[];
 }
 
 export const usePlayerStore = defineStore('player', {
@@ -59,6 +63,7 @@ export const usePlayerStore = defineStore('player', {
       return 0.8
     })(),
     playMode: readPlayMode(),
+    lyricLines: [],
   }),
 
   getters: {
@@ -217,6 +222,10 @@ export const usePlayerStore = defineStore('player', {
     updateDuration(duration: number) {
         console.log(`[PlayerStore] Duration updated: ${duration}`);
         this.duration = duration;
+    },
+
+    setLyricLines(lines: LyricLine[]) {
+      this.lyricLines = lines;
     },
 
     // Action to set the volume
