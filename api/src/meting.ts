@@ -28,8 +28,12 @@ export function isMetingServer(value: string): value is MetingServer {
 
 export interface MetingTrack {
   id: string
-  title: string
-  author: string
+  // Deployments differ per platform: tencent fills title/author,
+  // qishui fills name/artist. Read both.
+  title?: string
+  author?: string
+  name?: string
+  artist?: string
   url: string
   pic: string
   lrc: string
@@ -191,10 +195,13 @@ export async function metingProxyFetch(cfg: MetingConfig, url: URL, range: strin
   })
 }
 
-/** Qishui reports durations in milliseconds in its track
- *  payloads; the other platforms use seconds. */
+/** Platforms are inconsistent about duration units (tencent
+ *  and qishui report milliseconds in track payloads, the rest
+ *  seconds). Anything above 10000 cannot be seconds for a
+ *  single song, so treat it as milliseconds. */
 export function metingDurationSeconds(server: MetingServer, duration: number | undefined): number {
+  void server
   if (!duration || duration <= 0) return 0
-  if (server === 'qishui' && duration > 10000) return Math.round(duration / 1000)
+  if (duration > 10000) return Math.round(duration / 1000)
   return Math.round(duration)
 }

@@ -14,6 +14,13 @@ import {
   type PublishVersion,
 } from '../services/adminApi'
 import AdminSelect from '../components/AdminSelect.vue'
+import {
+  parseSourcePlaylistId,
+  SOURCE_LABELS,
+  sourceApi,
+  type SourceCollection,
+  type SourceServer,
+} from '../services/sourceService'
 import { neteaseApi, parseNeteaseLink, type NeteaseCollection } from '../services/neteaseService'
 import { getSiteConfig, resolveMediaUrl } from '../config/site'
 
@@ -65,6 +72,9 @@ function sourceChip(a: { id: string }): string {
   if (a.id.startsWith('netease-album')) return '网易云专辑'
   if (a.id.startsWith('netease-playlist')) return '网易云歌单'
   if (a.id.startsWith('netease-')) return '网易云'
+  if (a.id.startsWith('tencent-')) return 'QQ歌单'
+  if (a.id.startsWith('qishui-')) return '汽水歌单'
+  if (a.id.startsWith('kugou-')) return '酷狗歌单'
   return ''
 }
 function colorValue(v: string | undefined): string {
@@ -147,6 +157,7 @@ async function loadAll() {
   const a = await run(() => adminApi.audit())
   if (a) auditEntries.value = a.entries
   void loadNeAccounts()
+  void loadMeting()
 }
 
 async function doSetup() {
@@ -330,10 +341,30 @@ async function doNeCookieLogin() {
 
 const neLink = ref('')
 const neKind = ref<'playlist' | 'album'>('playlist')
+const neSource = ref<'netease' | SourceServer>('netease')
 const nePreview = ref<NeteaseCollection | null>(null)
+const neSourcePreview = ref<SourceCollection | null>(null)
 const neBusy = ref(false)
 
 async function fetchNePreview() {
+  nePreview.value = null
+  neSourcePreview.value = null
+  if (neSource.value !== 'netease') {
+    const id = parseSourcePlaylistId(neLink.value)
+    if (!id) {
+      error.value = `没认出这个链接，粘贴${SOURCE_LABELS[neSource.value]}的歌单链接或 ID`
+      return
+    }
+    neBusy.value = true
+    try {
+      neSourcePreview.value = await sourceApi.playlist(neSource.value, id)
+    } catch (e) {
+      error.value = e instanceof Error ? e.message : String(e)
+    } finally {
+      neBusy.value = false
+    }
+    return
+  }
   const parsed = parseNeteaseLink(neLink.value, neKind.value)
   if (!parsed) {
     error.value = '没认出这个链接，粘贴网易云的歌单/专辑链接或 ID'
@@ -347,6 +378,79 @@ async function fetchNePreview() {
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
     neBusy.value = false
+  }
+}
+
+async function importNeSourcePreview() {
+  const c = neSourcePreview.value
+  const server = neSource.value
+  if (!c || server === 'netease' || !draft.value) return
+  const albumId = `${server}-playlist-${c.id}`
+  if (draft.value.albums.some((a) => a.id === albumId)) {
+    notice.value = '这张已经在草稿里了'
+    return
+  }
+  const title = c.name || `${SOURCE_LABELS[server]}歌单 ${c.id}`
+  const album: DraftAlbum = {
+    id: albumId,
+    artist: c.artist || SOURCE_LABELS[server],
+    title,
+    year: '',
+    genre: '',
+    folder: '',
+    cover_key: c.cover,
+    sort: draft.value.albums.length,
+    tracks: c.songs.map((s) => ({
+      id: `${albumId}-t${s.id}`,
+      album_id: albumId,
+      title: s.name,
+      file_key: `${server}:${s.id}`,
+      track_no: 0,
+      duration: s.duration || null,
+    })),
+  }
+  album.tracks.forEach((track, i) => (track.track_no = i + 1))
+  draft.value.albums.push(album)
+  selectedId.value = albumId
+  neSourcePreview.value = null
+  neLink.value = ''
+  await run(() => adminApi.saveAlbum(album), `已导入「${title}」为草稿专辑，发布后前台可播`)
+}
+
+// --- Meting-API (multi-source) configuration ---
+const metingUrl = ref('')
+const metingToken = ref('')
+const metingHasToken = ref(false)
+const metingBusy = ref(false)
+const metingResults = ref<{ server: string; ok: boolean; count?: number; code?: string }[]>([])
+
+async function loadMeting() {
+  const s = await adminApi.metingStatus().catch(() => null)
+  if (s) {
+    metingUrl.value = s.url
+    metingHasToken.value = s.hasToken
+  }
+}
+async function saveMeting() {
+  const token = metingToken.value.trim()
+  await run(async () => {
+    await adminApi.metingSave(metingUrl.value.trim(), token || undefined)
+    if (token) {
+      metingHasToken.value = true
+      metingToken.value = ''
+    }
+  }, 'Meting 配置已保存（发布一次后前台显示其他音源）')
+}
+async function testMeting() {
+  metingBusy.value = true
+  metingResults.value = []
+  try {
+    const r = await adminApi.metingTest()
+    metingResults.value = r.servers
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    metingBusy.value = false
   }
 }
 
@@ -450,14 +554,26 @@ onMounted(() => {
 
       <!-- NetEase import -->
       <div v-if="tab === 'library'" class="card ne-import">
-        <div class="row ne-head"><h3 class="ne-title">从网易云导入</h3><span class="spacer"></span><span class="hint">导入为草稿，发布后才上线</span></div>
+        <div class="row ne-head"><h3 class="ne-title">在线导入</h3><span class="spacer"></span><span class="hint">导入为草稿，发布后才上线</span></div>
         <div class="row">
           <input v-model="neLink" class="grow" placeholder="粘贴歌单 / 专辑链接或 ID" />
           <AdminSelect
+            :model-value="neSource"
+            :options="[
+              { value: 'netease', label: '网易云' },
+              { value: 'tencent', label: 'QQ音乐' },
+              { value: 'qishui', label: '汽水音乐' },
+              { value: 'kugou', label: '酷狗音乐' },
+            ]"
+            @update:model-value="(v) => (neSource = v as 'netease' | SourceServer)"
+          />
+          <AdminSelect
+            v-if="neSource === 'netease'"
             :model-value="neKind"
             :options="[{ value: 'playlist', label: '歌单' }, { value: 'album', label: '专辑' }]"
             @update:model-value="(v) => (neKind = v as 'playlist' | 'album')"
           />
+          <span v-else class="hint">歌单</span>
           <button :disabled="neBusy" @click="fetchNePreview">获取</button>
         </div>
         <div v-if="nePreview" class="ne-preview">
@@ -468,6 +584,15 @@ onMounted(() => {
             <span class="hint">曲目将以网易云在线源存入草稿，发布后前台直接播放（VIP 曲目需到站点配置页扫码登录）。</span>
           </div>
           <button class="primary" @click="importNePreview">导入为草稿专辑</button>
+        </div>
+        <div v-if="neSourcePreview" class="ne-preview">
+          <img v-if="neSourcePreview.cover" :src="neSourcePreview.cover" alt="" />
+          <div class="ne-preview-meta">
+            <strong>{{ neSourcePreview.name || `${SOURCE_LABELS[neSource]}歌单` }}</strong>
+            <span>{{ neSourcePreview.songs.length }} 首</span>
+            <span class="hint">曲目将以{{ SOURCE_LABELS[neSource] }}在线源（经 Meting-API）存入草稿，发布后前台直接播放；标题可在左侧列表选中后修改。</span>
+          </div>
+          <button class="primary" @click="importNeSourcePreview">导入为草稿专辑</button>
         </div>
       </div>
 
@@ -503,6 +628,9 @@ onMounted(() => {
                 <span v-if="selected.folder" class="chip">{{ selected.folder }}</span>
                 <span v-if="selected.id.startsWith('netease-album')" class="chip">网易云专辑</span>
                 <span v-else-if="selected.id.startsWith('netease-playlist')" class="chip">网易云歌单</span>
+                <span v-else-if="selected.id.startsWith('tencent-')" class="chip">QQ歌单</span>
+                <span v-else-if="selected.id.startsWith('qishui-')" class="chip">汽水歌单</span>
+                <span v-else-if="selected.id.startsWith('kugou-')" class="chip">酷狗歌单</span>
                 <span v-else-if="selected.id.startsWith('netease-')" class="chip">网易云</span>
               </p>
             </div>
@@ -613,6 +741,22 @@ onMounted(() => {
         </div>
       </div>
 
+        <!-- Meting-API multi-source -->
+        <div class="card ne-account">
+          <h3 class="ne-title"><span class="dot" :class="{ on: metingUrl && metingHasToken }"></span>Meting-API（多音源）</h3>
+          <p class="hint">对接你部署的 OpenMusic-Meting-API：QQ 音乐 / 汽水音乐 / 酷狗音乐的搜索、导入、歌词与播放都走它，各平台账号由它自己管理。Token 只存服务器、绝不下发浏览器；保存地址后需**发布一次**，前台搜索页才显示其他音源。</p>
+          <div class="row">
+            <input v-model="metingUrl" class="grow" placeholder="服务地址，如 https://meting.example.com" />
+          </div>
+          <div class="row">
+            <input v-model="metingToken" class="grow" type="password" autocomplete="off" :placeholder="metingHasToken ? 'API Token 已保存（留空不改）' : 'API Token（在 Meting 后台创建）'" />
+            <button class="primary" @click="saveMeting">保存</button>
+            <button :disabled="metingBusy" @click="testMeting">测试连接</button>
+          </div>
+          <ul v-if="metingResults.length" class="meting-results">
+            <li v-for="r in metingResults" :key="r.server">{{ SOURCE_LABELS[r.server] ?? r.server }}：{{ r.ok ? `可用（搜索到 ${r.count} 首）` : `失败${r.code ? `（${r.code}）` : ''}` }}</li>
+          </ul>
+        </div>
       </div>
 
       <!-- Publish tab -->
@@ -887,6 +1031,7 @@ label.upload:hover { background: #332d29; }
 .ne-preview-meta { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .ne-account { margin-top: 0; }
 .ne-avatar { width: 34px; height: 34px; border-radius: 50%; }
+.meting-results { margin: 8px 0 0; padding-left: 18px; color: #b8b2a7; font-size: 13px; line-height: 1.7; }
 .ne-vip { margin-left: 8px; background: #e52d27; color: #fff; font-size: 11px; font-weight: 700; border-radius: 4px; padding: 1px 6px; }
 .ne-qr { margin-top: 12px; }
 .ne-qr img { width: 216px; height: 216px; border-radius: 12px; }

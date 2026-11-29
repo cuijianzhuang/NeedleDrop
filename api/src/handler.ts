@@ -814,8 +814,8 @@ async function getMetingConfig(env: Env): Promise<MetingConfig | null> {
 function metingSongShape(server: string, track: MetingTrack) {
   return {
     id: String(track.id),
-    name: track.title,
-    artists: track.author,
+    name: track.title || track.name || '',
+    artists: track.author || track.artist || '',
     album: '',
     cover: track.pic,
     duration: metingDurationSeconds(server as never, track.duration),

@@ -127,6 +127,16 @@ export const adminApi = {
     }),
   neteaseRemoveAccount: (id: string) =>
     call<{ ok: boolean }>(`/api/admin/netease/accounts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  metingStatus: () => call<{ url: string; hasToken: boolean }>('/api/admin/meting'),
+  metingSave: (url: string, token?: string) =>
+    call<{ ok: boolean }>('/api/admin/meting', {
+      method: 'POST',
+      body: JSON.stringify(token ? { url, token } : { url }),
+    }),
+  metingTest: () =>
+    call<{
+      servers: { server: string; ok: boolean; count?: number; code?: string; error?: string }[]
+    }>('/api/admin/meting/test', { method: 'POST' }),
   neteaseMakePrimary: (id: string) =>
     call<{ ok: boolean }>(`/api/admin/netease/accounts/${encodeURIComponent(id)}/primary`, { method: 'POST' }),
   neteaseCookieLogin: (cookie: string) =>

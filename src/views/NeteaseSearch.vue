@@ -1,8 +1,9 @@
 <script setup lang="ts">
 // NetEase search & play: songs play as a queue, albums and playlists
 // open as transient albums in the normal player (vinyl / iPod skins).
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { getSiteConfig } from '../config/site'
 import {
   collectionToAlbum,
   neteaseApi,
@@ -10,6 +11,16 @@ import {
   type NeteaseCollectionItem,
   type NeteaseSongItem,
 } from '../services/neteaseService'
+import {
+  SOURCE_LABELS,
+  SOURCE_SERVERS,
+  sourceApi,
+  sourceCollectionToAlbum,
+  sourceSongsToQueueAlbum,
+  type SourceCollectionItem,
+  type SourceServer,
+  type SourceSongItem,
+} from '../services/sourceService'
 import { useLibraryStore } from '../store/libraryStore'
 import { usePlayerStore } from '../store/playerStore'
 
@@ -27,13 +38,39 @@ const songs = ref<NeteaseSongItem[]>([])
 const collections = ref<NeteaseCollectionItem[]>([])
 const searched = ref(false)
 
+// Multi-source (Meting-API): QQ / Qishui / Kugou ride the same
+// page when the owner has configured a Meting service.
+const source = ref<'netease' | SourceServer>('netease')
+const metingReady = computed(() => !!getSiteConfig().metingApiUrl)
+const srcSongs = ref<SourceSongItem[]>([])
+const srcCollections = ref<SourceCollectionItem[]>([])
+
+interface SongRow { id: string; name: string; artists: string; album: string; cover: string; duration: number }
+interface CollectionRow { id: string; name: string; artist: string; cover: string; trackCount: number }
+const viewSongs = computed<SongRow[]>(() =>
+  source.value === 'netease'
+    ? songs.value.map((s) => ({ id: String(s.id), name: s.name, artists: s.artists, album: s.album, cover: s.cover, duration: s.duration }))
+    : srcSongs.value.map((s) => ({ id: s.id, name: s.name, artists: s.artists, album: s.album, cover: s.cover, duration: s.duration })),
+)
+const viewCollections = computed<CollectionRow[]>(() =>
+  source.value === 'netease'
+    ? collections.value.map((c) => ({ id: String(c.id), name: c.name, artist: c.artist, cover: c.cover, trackCount: c.trackCount }))
+    : srcCollections.value.map((c) => ({ id: c.id, name: c.name, artist: c.artist, cover: c.cover, trackCount: c.trackCount })),
+)
+
 async function search() {
   const q = keywords.value.trim()
   if (!q || busy.value) return
   busy.value = true
   error.value = ''
   try {
-    if (tab.value === 'songs') {
+    if (source.value !== 'netease') {
+      if (tab.value === 'songs') {
+        srcSongs.value = (await sourceApi.searchSongs(source.value, q)).songs
+      } else {
+        srcCollections.value = (await sourceApi.searchPlaylists(source.value, q)).playlists
+      }
+    } else if (tab.value === 'songs') {
       songs.value = (await neteaseApi.searchSongs(q)).songs
     } else if (tab.value === 'albums') {
       collections.value = (await neteaseApi.searchAlbums(q)).albums
@@ -53,8 +90,18 @@ function switchTab(next: Tab) {
   if (keywords.value.trim()) void search()
 }
 
+function switchSource(next: 'netease' | SourceServer) {
+  source.value = next
+  if (next !== 'netease' && tab.value === 'albums') tab.value = 'songs'
+  searched.value = false
+  if (keywords.value.trim()) void search()
+}
+
 function playSong(index: number) {
-  const album = songsToQueueAlbum(songs.value, `网易云搜索 · ${keywords.value.trim()}`)
+  const album =
+    source.value === 'netease'
+      ? songsToQueueAlbum(songs.value, `网易云搜索 · ${keywords.value.trim()}`)
+      : sourceSongsToQueueAlbum(source.value, srcSongs.value, `${SOURCE_LABELS[source.value]}搜索 · ${keywords.value.trim()}`)
   libraryStore.registerExternalAlbum(album)
   playerStore.loadAlbum(album)
   playerStore.selectTrack(index)
@@ -62,14 +109,19 @@ function playSong(index: number) {
   void router.push('/playing')
 }
 
-async function openCollection(item: NeteaseCollectionItem) {
+async function openCollection(item: CollectionRow) {
   if (busy.value) return
   busy.value = true
   error.value = ''
   try {
-    const collection =
-      tab.value === 'albums' ? await neteaseApi.album(item.id) : await neteaseApi.playlist(item.id)
-    const album = collectionToAlbum(collection)
+    const album =
+      source.value === 'netease'
+        ? collectionToAlbum(
+            tab.value === 'albums'
+              ? await neteaseApi.album(Number(item.id))
+              : await neteaseApi.playlist(Number(item.id)),
+          )
+        : sourceCollectionToAlbum(source.value, await sourceApi.playlist(source.value, item.id))
     libraryStore.registerExternalAlbum(album)
     playerStore.loadAlbum(album)
     playerStore.selectTrack(0)
@@ -92,8 +144,8 @@ function formatDuration(seconds: number): string {
   <div class="netease">
     <header class="ne-head">
       <RouterLink to="/" class="ne-back">← 返回</RouterLink>
-      <h2>网易云音乐</h2>
-      <span class="ne-sub">搜索 · 在线播放</span>
+      <h2>音乐搜索</h2>
+      <span class="ne-sub">{{ SOURCE_LABELS[source] }} · 在线播放</span>
     </header>
 
     <form class="ne-search" @submit.prevent="search">
@@ -101,19 +153,29 @@ function formatDuration(seconds: number): string {
       <button type="submit" :disabled="busy">搜索</button>
     </form>
 
+    <nav v-if="metingReady" class="ne-tabs ne-sources">
+      <button :class="{ active: source === 'netease' }" @click="switchSource('netease')">网易云</button>
+      <button
+        v-for="s in SOURCE_SERVERS"
+        :key="s"
+        :class="{ active: source === s }"
+        @click="switchSource(s)"
+      >{{ SOURCE_LABELS[s] }}</button>
+    </nav>
+
     <nav class="ne-tabs">
       <button :class="{ active: tab === 'songs' }" @click="switchTab('songs')">单曲</button>
-      <button :class="{ active: tab === 'albums' }" @click="switchTab('albums')">专辑</button>
+      <button v-if="source === 'netease'" :class="{ active: tab === 'albums' }" @click="switchTab('albums')">专辑</button>
       <button :class="{ active: tab === 'playlists' }" @click="switchTab('playlists')">歌单</button>
     </nav>
 
     <p v-if="error" class="ne-error">{{ error }}</p>
     <p v-else-if="busy" class="ne-hint">加载中…</p>
-    <p v-else-if="searched && tab === 'songs' && !songs.length" class="ne-hint">没有找到单曲</p>
-    <p v-else-if="searched && tab !== 'songs' && !collections.length" class="ne-hint">没有找到结果</p>
+    <p v-else-if="searched && tab === 'songs' && !viewSongs.length" class="ne-hint">没有找到单曲</p>
+    <p v-else-if="searched && tab !== 'songs' && !viewCollections.length" class="ne-hint">没有找到结果</p>
 
     <ul v-if="tab === 'songs'" class="ne-songs">
-      <li v-for="(song, index) in songs" :key="song.id">
+      <li v-for="(song, index) in viewSongs" :key="song.id">
         <button class="ne-song" @click="playSong(index)">
           <img v-if="song.cover" :src="song.cover" alt="" loading="lazy" />
           <span class="ne-song-main">
@@ -127,7 +189,7 @@ function formatDuration(seconds: number): string {
     </ul>
 
     <div v-else class="ne-grid">
-      <button v-for="item in collections" :key="item.id" class="ne-card" @click="openCollection(item)">
+      <button v-for="item in viewCollections" :key="item.id" class="ne-card" @click="openCollection(item)">
         <img v-if="item.cover" :src="item.cover" alt="" loading="lazy" />
         <span class="ne-card-name">{{ item.name }}</span>
         <span class="ne-card-meta">{{ item.artist }}<span v-if="item.trackCount"> · {{ item.trackCount }} 首</span></span>
@@ -164,6 +226,7 @@ function formatDuration(seconds: number): string {
 }
 .ne-search button:disabled { opacity: 0.5; }
 .ne-tabs { max-width: 860px; margin: 0 auto 16px; display: flex; gap: 4px; }
+.ne-sources { margin-bottom: 8px; }
 .ne-tabs button {
   background: transparent; border: 1px solid rgba(255, 255, 255, 0.12); color: #9a9aa5;
   border-radius: 999px; padding: 6px 18px; cursor: pointer; font-size: 14px;
