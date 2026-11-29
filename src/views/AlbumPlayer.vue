@@ -15,7 +15,7 @@ import {
   spinDelayForAngle,
 } from '@/utils/recordSpin';
 import { PLAY_MODE_LABELS } from '@/utils/libraryView';
-import type { Album } from '@/services/musicService';
+import type { Album, Song } from '@/services/musicService';
 
 // Import SVG assets
 import nextButtonSvg from '@/assets/NEXT.svg';
@@ -125,31 +125,36 @@ import { neteaseApi } from '../services/neteaseService';
 import { activeLyricIndex, parseLyrics, type LyricLine } from '../utils/lyrics';
 
 // --- Lyrics (NetEase tracks) ---
-const lyricLines = ref<LyricLine[]>([]);
+// Lyric lines live in playerStore so the iPod skin can show them too.
 const lyricsOpen = ref(false);
 const lyricCache = new Map<number, LyricLine[]>();
-watch(() => playerStore.currentSong, async (song) => {
+async function loadLyricsForSong(song: Song | null) {
   const src = song?.src ?? '';
   if (!src.startsWith('netease:')) {
-    lyricLines.value = [];
+    playerStore.setLyricLines([]);
     return;
   }
   const id = Number(src.slice('netease:'.length));
   const cached = lyricCache.get(id);
   if (cached) {
-    lyricLines.value = cached;
+    playerStore.setLyricLines(cached);
     return;
   }
   try {
     const data = await neteaseApi.lyric(id);
     const lines = parseLyrics(data.lyric, data.tlyric);
     lyricCache.set(id, lines);
-    if (playerStore.currentSong?.src === src) lyricLines.value = lines;
+    if (playerStore.currentSong?.src === src) playerStore.setLyricLines(lines);
   } catch {
-    if (playerStore.currentSong?.src === src) lyricLines.value = [];
+    if (playerStore.currentSong?.src === src) playerStore.setLyricLines([]);
   }
+}
+watch(() => playerStore.currentSong, loadLyricsForSong);
+const activeLine = computed(() => activeLyricIndex(playerStore.lyricLines, playerStore.currentTime));
+const currentLyric = computed(() => {
+  const index = activeLine.value;
+  return index >= 0 ? playerStore.lyricLines[index] : null;
 });
-const activeLine = computed(() => activeLyricIndex(lyricLines.value, playerStore.currentTime));
 const lyricsPanel = ref<HTMLElement | null>(null);
 watch(activeLine, () => {
   if (!lyricsOpen.value) return;
@@ -192,8 +197,15 @@ const appliedRouteKey = ref('');
 watchEffect(async () => {
   const explicitId = route.params.albumId as string | undefined;
   let id = albumId.value;
-  // /playing has no album id: resume the last played album, else the first.
+  // /playing has no album id: it means "whatever is playing now".
+  // If the store already holds an album — e.g. a NetEase search queue
+  // or collection the user just picked — keep it; only when nothing
+  // is queued fall back to the last played album, else the first.
   if (!explicitId && !id) {
+    if (currentAlbumFromStore.value) {
+      localCurrentAlbum.value = currentAlbumFromStore.value;
+      return;
+    }
     id = readLastPlayed()?.albumId || 'first';
   }
 
@@ -274,8 +286,11 @@ watch(() => playerStore.currentTrackIndex, () => playerStore.saveLastPlayed());
 
 // --- Sync Audio Element with Store State ---
 
-// Watch for changes in the current song from the store
-watch(() => playerStore.currentSong, async (newSong) => {
+// Sync the audio element when the current song changes. Also
+// called once on mount: a song queued BEFORE this view mounted
+// (e.g. picked on the NetEase search page, then routed here)
+// never trips the watcher.
+async function syncAudioToSong(newSong: Song | null) {
   if (audioRef.value && newSong?.src) {
     const playableSrc = await resolvePlayableSrc(newSong.src)
     if (!playableSrc) {
@@ -330,7 +345,9 @@ watch(() => playerStore.currentSong, async (newSong) => {
       audioRef.value.pause();
       console.log("[AlbumPlayer] watch currentSong: No song, cleared audio src.");
   }
-}, { immediate: true }); // Changed to immediate: true to ensure it runs immediately after component mount
+}
+
+watch(() => playerStore.currentSong, syncAudioToSong);
 
 // Watch for changes in the playing state from the store
 watch(isPlaying, (newIsPlaying) => {
@@ -643,6 +660,12 @@ onMounted(() => {
   if (audioRef.value) {
       audioRef.value.volume = playerStore.volume;
   }
+  // A song queued before this view mounted never trips the
+  // currentSong watchers — load it explicitly.
+  if (playerStore.currentSong && audioRef.value && !audioRef.value.src) {
+      void syncAudioToSong(playerStore.currentSong);
+      void loadLyricsForSong(playerStore.currentSong);
+  }
   
   // Check device type
   checkDeviceType();
@@ -808,6 +831,15 @@ onUnmounted(() => {
             <span class="volume-pct">{{ volumePct }}%</span>
           </div>
         </div>
+
+        <!-- Current lyric line, always visible when the track has
+             synced lyrics (the full panel stays behind the toggle). -->
+        <div v-if="playerStore.lyricLines.length" class="now-lyric-slot">
+          <div v-if="currentLyric" class="now-lyric">
+            <p>{{ currentLyric.text }}</p>
+            <small v-if="currentLyric.translation">{{ currentLyric.translation }}</small>
+          </div>
+        </div>
       </div>
     </div>
   </div> <!-- End body-container -->
@@ -827,14 +859,14 @@ onUnmounted(() => {
   
   <!-- Lyrics: toggle + synced panel (NetEase tracks only) -->
   <button
-    v-if="lyricLines.length"
+    v-if="playerStore.lyricLines.length"
     class="lyrics-toggle"
     :class="{ active: lyricsOpen }"
     @click="lyricsOpen = !lyricsOpen"
   >歌词</button>
-  <aside v-if="lyricsOpen && lyricLines.length" ref="lyricsPanel" class="lyrics-panel">
+  <aside v-if="lyricsOpen && playerStore.lyricLines.length" ref="lyricsPanel" class="lyrics-panel">
     <button
-      v-for="(line, index) in lyricLines"
+      v-for="(line, index) in playerStore.lyricLines"
       :key="index"
       class="lyric-line"
       :class="{ active: index === activeLine }"
@@ -1284,6 +1316,11 @@ onUnmounted(() => {
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
 }
 .volume-pct { font-size: 0.75rem; color: #cfc9c0; min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
+
+.now-lyric-slot { min-height: 52px; display: flex; align-items: flex-start; justify-content: center; margin-top: 16px; }
+.now-lyric { text-align: center; font-family: 'WenQuanYiBitmapSong', monospace; color: #f5eeda; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.55); }
+.now-lyric p { font-size: 1.02rem; line-height: 1.5; }
+.now-lyric small { display: block; font-size: 0.82rem; color: rgba(245, 238, 218, 0.72); margin-top: 2px; }
 
 .play-mode-button {
   align-self: flex-end;

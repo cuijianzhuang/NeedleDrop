@@ -116,7 +116,7 @@
         </div>
 
         <!-- Now playing mode -->
-        <div v-else-if="screen === 'now'" class="ipod-now">
+        <div v-else-if="screen === 'now'" class="ipod-now" :class="{ 'has-lyric': !!currentLyric }">
           <div class="ipod-cover-wrap">
             <img
               v-if="album"
@@ -142,6 +142,12 @@
               {{ playerStore.currentTrackIndex + 1 }} / {{ songs.length }} · {{ PLAY_MODE_LABELS[playerStore.playMode] }}
             </p>
           </div>
+        </div>
+
+        <!-- Current lyric line (synced; NetEase tracks) -->
+        <div v-if="screen === 'now' && currentLyric" class="ipod-lyric">
+          <p class="ipod-lyric-text">{{ currentLyric.text }}</p>
+          <p v-if="currentLyric.translation" class="ipod-lyric-trans">{{ currentLyric.translation }}</p>
         </div>
 
         <!-- Bottom bar (Now Playing only): volume while adjusting, progress otherwise -->
@@ -188,6 +194,14 @@ import { useLibraryStore } from '../store/libraryStore'
 import { useSiteStore } from '../store/siteStore'
 import { PLAY_MODE_LABELS } from '../utils/libraryView'
 import { angleFromCenter, deltaAngle, volumeFromDrag } from '../utils/ipodWheel'
+import { activeLyricIndex } from '../utils/lyrics'
+
+const currentLyric = computed(() => {
+  const lines = playerStore.lyricLines
+  if (!lines.length) return null
+  const index = activeLyricIndex(lines, playerStore.currentTime)
+  return index >= 0 ? lines[index] : null
+})
 
 const router = useRouter()
 const playerStore = usePlayerStore()
@@ -958,6 +972,7 @@ function onCfClickCapture(event: MouseEvent) {
   flex: 1;
   min-width: 0;
   padding-top: 4px;
+  overflow: hidden;
 }
 .ipod-song {
   font-weight: 700;
@@ -978,6 +993,27 @@ function onCfClickCapture(event: MouseEvent) {
   font-size: 0.72rem;
   margin-top: 10px;
 }
+.ipod-now.has-lyric { flex: none; }
+.ipod-now.has-lyric .ipod-cover-wrap { width: 26%; }
+.ipod-now.has-lyric .ipod-cover-reflection { display: none; }
+.ipod-now.has-lyric .ipod-trackno { display: none; }
+.ipod-now.has-lyric .ipod-album { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ipod-now.has-lyric .ipod-song {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+/* The app loads no CSS reset, so <p> keeps its default 1em block
+   margins inside the iPod screen — they silently inflate every
+   stack (the Now Playing meta overflowed its row by ~30px).
+   Zero them and re-assert the intended small gaps. */
+.ipod-screen p { margin: 0; }
+.ipod-meta .ipod-artist, .ipod-meta .ipod-album { margin-top: 3px; }
+.ipod-meta .ipod-trackno { margin-top: 10px; }
+.ipod-about .ipod-about-line { margin-top: 4px; }
+.ipod-lyric .ipod-lyric-trans { margin-top: 2px; }
+.ipod-lyric { text-align: center; padding: 0 16px 9px; margin-top: -3px; }
+.ipod-lyric-text { font-size: 0.82rem; font-weight: 700; color: #1f2c4e; line-height: 1.4; }
+.ipod-lyric-trans { font-size: 0.72rem; color: #6a768c; margin-top: 2px; line-height: 1.35; }
+
 .ipod-list {
   flex: 1;
   overflow-y: auto;
