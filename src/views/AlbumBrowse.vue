@@ -74,7 +74,7 @@
 import { computed, onActivated, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import CoverFlow from '../components/CoverFlow.vue'
-import miniRecord from '../assets/mini-record.svg'
+import miniRecord from '../assets/now-playing-record.svg'
 import { useLibraryStore } from '../store/libraryStore'
 import { usePlayerStore } from '../store/playerStore'
 import { groupAlbumsByArtist, searchAlbums, type SearchHit } from '../utils/libraryView'
