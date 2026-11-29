@@ -38,7 +38,7 @@ export const SITE_DEFAULTS: SiteConfig = {
   umamiWebsiteId: '',
   about: '',
   playerSkin: 'vinyl',
-  wheelColor: '',
+  wheelColor: '#e52d27',
   apiBaseUrl: '',
 }
 
