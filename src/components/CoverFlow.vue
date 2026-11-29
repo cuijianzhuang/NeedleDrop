@@ -21,6 +21,8 @@
         class="coverflow-item"
         :style="itemStyle(item.offset)"
         @click="onItemClick(item)"
+        @mouseenter="onItemHover(item)"
+        @mouseleave="onItemHoverEnd"
       >
         <img :src="item.album.coverSrc" :alt="`${item.album.title} cover`" draggable="false" />
         <img
@@ -194,6 +196,25 @@ function onPointerUp() {
   drag = null
 }
 
+// --- Hover: the album under the mouse glides to the center ---------
+// A short intent delay keeps a glide already in flight from being
+// hijacked by the covers sweeping past the cursor; resting on a side
+// cover for ~120ms brings it to the center with the usual animation,
+// and clicking it there selects it.
+let hoverTimer: ReturnType<typeof setTimeout> | null = null
+
+function onItemHover(item: { album: Album; index: number; offset: number }) {
+  if (hoverTimer) clearTimeout(hoverTimer)
+  if (Math.abs(item.offset) < 0.5) return
+  const index = item.index
+  hoverTimer = setTimeout(() => glideTo(index), 120)
+}
+
+function onItemHoverEnd() {
+  if (hoverTimer) clearTimeout(hoverTimer)
+  hoverTimer = null
+}
+
 function onItemClick(item: { album: Album; index: number; offset: number }) {
   if (dragMoved) {
     dragMoved = false
@@ -218,6 +239,7 @@ onUnmounted(() => {
   window.removeEventListener('keydown', onKeydown)
   stopGlide()
   if (snapTimer) clearTimeout(snapTimer)
+  if (hoverTimer) clearTimeout(hoverTimer)
 })
 </script>
 
@@ -265,7 +287,12 @@ onUnmounted(() => {
   padding-bottom: 11vh;
   box-sizing: border-box;
   perspective: 1300px;
-  transform-style: preserve-3d;
+  /* No preserve-3d: in a shared 3D scene the browser clips each side
+     cover's hit area where its plane passes behind the center cover's
+     plane, leaving most of every side cover unclickable/unhoverable.
+     Flat compositing with z-index ordering looks the same here (the
+     covers never visually interpenetrate) and every cover's full
+     projected quad stays interactive. */
 }
 .coverflow-item {
   position: absolute;
