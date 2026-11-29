@@ -96,6 +96,7 @@ export async function weapiRaw(
       ...(cookie ? { cookie } : {}),
     },
     body,
+    signal: AbortSignal.timeout(15000),
   })
   const setCookies =
     typeof response.headers.getSetCookie === 'function'
@@ -116,6 +117,7 @@ async function plainGet<T>(path: string, cookie = ''): Promise<T> {
       referer: 'https://music.163.com',
       ...(cookie ? { cookie } : {}),
     },
+    signal: AbortSignal.timeout(15000),
   })
   return (await response.json()) as T
 }
@@ -166,6 +168,7 @@ export async function eapi<T>(
       cookie: cookie ? `${cookie}; ${APP_COOKIE}` : APP_COOKIE,
     },
     body: new URLSearchParams({ params }),
+    signal: AbortSignal.timeout(15000),
   })
   return (await response.json()) as T
 }
@@ -415,16 +418,37 @@ export async function neteaseAccount(
   cookie: string,
 ): Promise<{ nickname: string; avatar: string; vipType: number } | null> {
   if (!cookie) return null
+  const shape = (data: {
+    profile?: { nickname?: string; avatarUrl?: string; vipType?: number }
+  }) =>
+    data.profile?.nickname
+      ? {
+          nickname: data.profile.nickname,
+          avatar: data.profile.avatarUrl ?? '',
+          vipType: data.profile.vipType ?? 0,
+        }
+      : null
   try {
-    const data = await weapi<{
-      profile?: { nickname?: string; avatarUrl?: string; vipType?: number }
-    }>('/nuser/account/get', {}, cookie)
-    if (!data.profile?.nickname) return null
-    return {
-      nickname: data.profile.nickname,
-      avatar: data.profile.avatarUrl ?? '',
-      vipType: data.profile.vipType ?? 0,
-    }
+    const viaEapi = shape(
+      await eapi<{ profile?: { nickname?: string; avatarUrl?: string; vipType?: number } }>(
+        '/nuser/account/get',
+        '/api/nuser/account/get',
+        {},
+        cookie,
+      ),
+    )
+    if (viaEapi) return viaEapi
+  } catch {
+    // fall through to weapi
+  }
+  try {
+    return shape(
+      await weapi<{ profile?: { nickname?: string; avatarUrl?: string; vipType?: number } }>(
+        '/nuser/account/get',
+        {},
+        cookie,
+      ),
+    )
   } catch {
     return null
   }
