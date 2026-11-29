@@ -56,7 +56,7 @@ describe('per-song covers', () => {
     expect(album.songs[1].coverSrc).toBe('https://p.example/b.jpg')
   })
   it('collection albums keep per-song covers too', () => {
-    const album = collectionToAlbum({ id: 7, name: '歌单', creator: 'C', cover: 'https://p.example/pl.jpg', songs })
+    const album = collectionToAlbum({ id: 7, kind: 'playlist', name: '歌单', artist: 'C', cover: 'https://p.example/pl.jpg', year: '', trackCount: 2, songs })
     expect(album.songs[1].coverSrc).toBe('https://p.example/b.jpg')
   })
 })

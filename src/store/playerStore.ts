@@ -48,6 +48,13 @@ interface PlayerState {
    *  (song src -> cover URL), for library albums whose snapshot
    *  tracks carry no cover of their own. */
   resolvedCovers: Record<string, string>;
+  /** Online refs whose cover lookup has finished (hit or miss). */
+  coverChecked: Record<string, boolean>;
+  /** The last per-song cover actually shown, scoped to an album:
+   *  held on screen while the next song's cover is still loading,
+   *  so switching tracks in a playlist does not flash the album
+   *  cover between every pair of songs. */
+  heldCover: { albumId: string; src: string };
 }
 
 export const usePlayerStore = defineStore('player', {
@@ -69,6 +76,8 @@ export const usePlayerStore = defineStore('player', {
     playMode: readPlayMode(),
     lyricLines: [],
     resolvedCovers: {},
+    coverChecked: {},
+    heldCover: { albumId: '', src: '' },
   }),
 
   getters: {
@@ -90,7 +99,21 @@ export const usePlayerStore = defineStore('player', {
           ? album.songs[state.currentTrackIndex]
           : null;
       if (!song) return album.coverSrc ?? '';
-      return song.coverSrc || state.resolvedCovers[song.src] || album.coverSrc || '';
+      if (song.coverSrc) return song.coverSrc;
+      const resolved = state.resolvedCovers[song.src];
+      if (resolved) return resolved;
+      // Online track whose cover has not come back yet: keep the
+      // previous song's cover up instead of flashing the album
+      // cover on every switch.
+      if (
+        /^(netease|tencent|qishui|kugou):/.test(song.src) &&
+        !state.coverChecked[song.src] &&
+        state.heldCover.albumId === album.id &&
+        state.heldCover.src
+      ) {
+        return state.heldCover.src;
+      }
+      return album.coverSrc || '';
     },
     // Getter to check if a track is currently loaded
     isTrackLoaded(state): boolean {
@@ -222,7 +245,12 @@ export const usePlayerStore = defineStore('player', {
 
     // Action to seek to a specific time
     setResolvedCover(src: string, cover: string) {
-      if (cover) this.resolvedCovers[src] = cover;
+      if (!cover) return;
+      this.resolvedCovers[src] = cover;
+      if (this.currentAlbum) this.heldCover = { albumId: this.currentAlbum.id, src: cover };
+    },
+    markCoverChecked(src: string) {
+      this.coverChecked[src] = true;
     },
     seek(time: number) {
       if (this.isTrackLoaded) {
