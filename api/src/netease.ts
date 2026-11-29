@@ -235,6 +235,18 @@ function normalizeSong(raw: RawSong): NeteaseSong {
 
 // -------------------------------------------------------------- endpoints
 
+/**
+ * Personal FM （私人漫游）: a batch of songs picked for the
+ * logged-in account (a few per call — clients fetch several
+ * batches and merge). Anonymous calls return whatever the
+ * service gives guests, often nothing.
+ */
+export async function neteasePersonalFm(cookie = ''): Promise<{ songs: NeteaseSong[] }> {
+  const data = await eapi<{ data?: RawSong[] }>('/v1/radio/get', '/api/v1/radio/get', {}, cookie)
+  const songs = (data.data ?? []).filter((s) => s && s.id).map(normalizeSong)
+  return { songs }
+}
+
 export async function neteaseSearch(
   keywords: string,
   type: 1 | 10 | 1000,

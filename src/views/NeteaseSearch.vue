@@ -134,6 +134,48 @@ async function openCollection(item: CollectionRow) {
   }
 }
 
+// 私人漫游 (Personal FM): batches are tiny (1-3 songs), so a
+// rail is built by merging several calls, de-duped by id.
+const fmSongs = ref<NeteaseSongItem[]>([])
+const fmBusy = ref(false)
+async function loadFm() {
+  if (fmBusy.value || source.value !== 'netease') return
+  fmBusy.value = true
+  try {
+    const seen = new Set<number>()
+    const merged: NeteaseSongItem[] = []
+    for (let i = 0; i < 4 && merged.length < 10; i++) {
+      const { songs: batch } = await neteaseApi.fm()
+      for (const s of batch) {
+        if (!seen.has(s.id)) {
+          seen.add(s.id)
+          merged.push(s)
+        }
+      }
+    }
+    if (merged.length) fmSongs.value = merged
+  } catch {
+    // FM needs the owner's account; stay hidden when unavailable.
+  } finally {
+    fmBusy.value = false
+  }
+}
+function playFm(index: number) {
+  const album = songsToQueueAlbum(fmSongs.value, '私人漫游', 'netease-fm')
+  libraryStore.registerExternalAlbum(album)
+  playerStore.loadAlbum(album)
+  playerStore.selectTrack(index)
+  playerStore.play()
+  void router.push('/playing')
+}
+void loadFm()
+
+const SUGGESTIONS = ['李志', '周杰伦', '陈奕迅', '五月天', '林俊杰']
+function suggest(q: string) {
+  keywords.value = q
+  void search()
+}
+
 function formatDuration(seconds: number): string {
   if (!seconds) return ''
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
@@ -162,6 +204,30 @@ function formatDuration(seconds: number): string {
         @click="switchSource(s)"
       >{{ SOURCE_LABELS[s] }}</button>
     </nav>
+
+    <section v-if="source === 'netease' && fmSongs.length" class="fm">
+      <div class="fm-head">
+        <h3 class="ne-sec-title">私人漫游</h3>
+        <span class="fm-sub">按你的口味推荐</span>
+        <span class="spacer"></span>
+        <button class="fm-more" :disabled="fmBusy" @click="loadFm">{{ fmBusy ? '加载中…' : '换一批' }}</button>
+      </div>
+      <div class="fm-rail">
+        <button v-for="(song, index) in fmSongs" :key="song.id" class="fm-card" @click="playFm(index)">
+          <span class="fm-cover">
+            <img v-if="song.cover" :src="song.cover" alt="" loading="lazy" />
+            <span class="fm-play">▶</span>
+          </span>
+          <span class="fm-name">{{ song.name }}</span>
+          <span class="fm-artist">{{ song.artists }}</span>
+        </button>
+      </div>
+    </section>
+
+    <div v-if="!searched" class="ne-suggest">
+      <span class="ne-suggest-label">试试：</span>
+      <button v-for="q in SUGGESTIONS" :key="q" class="ne-chip" @click="suggest(q)">{{ q }}</button>
+    </div>
 
     <nav class="ne-tabs">
       <button :class="{ active: tab === 'songs' }" @click="switchTab('songs')">单曲</button>
@@ -203,12 +269,122 @@ function formatDuration(seconds: number): string {
   position: fixed;
   inset: 0;
   overflow-y: auto;
-  background: #0a0a0c;
+  background:
+    radial-gradient(900px 480px at 50% -8%, rgba(229, 45, 39, 0.13), transparent 62%),
+    radial-gradient(760px 520px at 88% 112%, rgba(229, 45, 39, 0.05), transparent 60%),
+    #0a0a0c;
   color: #ececf0;
   padding: 96px clamp(16px, 5vw, 56px) 90px;
   box-sizing: border-box;
   z-index: 5;
 }
+.spacer { flex: 1; }
+.ne-sec-title {
+  font-size: 17px;
+  font-weight: 700;
+  color: #f5eeda;
+  border-left: 3px solid #e52d27;
+  padding-left: 10px;
+  margin: 0;
+}
+.fm { max-width: 860px; margin: 4px auto 22px; }
+.fm-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.fm-sub { color: #76767f; font-size: 12.5px; }
+.fm-more {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #ececf0;
+  border-radius: 999px;
+  padding: 6px 16px;
+  cursor: pointer;
+  font-size: 13px;
+}
+.fm-more:hover { background: rgba(255, 255, 255, 0.12); }
+.fm-more:disabled { opacity: 0.5; }
+.fm-rail {
+  display: flex;
+  gap: 14px;
+  overflow-x: auto;
+  padding: 4px 2px 12px;
+  scrollbar-width: thin;
+}
+.fm-card {
+  flex: none;
+  width: 132px;
+  background: transparent;
+  border: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.fm-cover { position: relative; display: block; }
+.fm-cover img {
+  width: 132px;
+  height: 132px;
+  object-fit: cover;
+  border-radius: 14px;
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.5);
+  transition: transform 0.18s ease;
+  display: block;
+}
+.fm-card:hover .fm-cover img { transform: translateY(-4px); }
+.fm-play {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #d42a24;
+  color: #fff;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.5);
+}
+.fm-card:hover .fm-play { opacity: 1; transform: translateY(0); }
+.fm-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.fm-artist {
+  color: #8b8b95;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ne-suggest {
+  max-width: 860px;
+  margin: 0 auto 18px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ne-suggest-label { color: #76767f; font-size: 13px; }
+.ne-chip {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #c9c9d1;
+  border-radius: 999px;
+  padding: 5px 14px;
+  cursor: pointer;
+  font-size: 13px;
+}
+.ne-chip:hover { background: rgba(255, 255, 255, 0.11); color: #fff; }
 .ne-head { max-width: 860px; margin: 0 auto 20px; display: flex; align-items: baseline; gap: 14px; }
 .ne-back { color: #9a9aa5; text-decoration: none; font-size: 14px; }
 .ne-back:hover { color: #fff; }
@@ -216,8 +392,9 @@ function formatDuration(seconds: number): string {
 .ne-sub { color: #76767f; font-size: 13px; }
 .ne-search { max-width: 860px; margin: 0 auto 14px; display: flex; gap: 8px; }
 .ne-search input {
-  flex: 1; background: #141417; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 12px;
-  color: #f4f4f6; padding: 12px 16px; font-size: 15px;
+  flex: 1; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 14px;
+  color: #f4f4f6; padding: 13px 18px; font-size: 15px;
+  backdrop-filter: blur(8px);
 }
 .ne-search input:focus { outline: none; border-color: rgba(229, 45, 39, 0.65); box-shadow: 0 0 0 3px rgba(229, 45, 39, 0.18); }
 .ne-search button {
@@ -226,7 +403,17 @@ function formatDuration(seconds: number): string {
 }
 .ne-search button:disabled { opacity: 0.5; }
 .ne-tabs { max-width: 860px; margin: 0 auto 16px; display: flex; gap: 4px; }
-.ne-sources { margin-bottom: 8px; }
+.ne-sources {
+  display: flex;
+  width: fit-content;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+  padding: 4px;
+  gap: 2px;
+}
+.ne-sources button { border-color: transparent; }
+.ne-sources button.active { border-color: transparent; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4); }
 .ne-tabs button {
   background: transparent; border: 1px solid rgba(255, 255, 255, 0.12); color: #9a9aa5;
   border-radius: 999px; padding: 6px 18px; cursor: pointer; font-size: 14px;
@@ -238,10 +425,10 @@ function formatDuration(seconds: number): string {
 .ne-song {
   display: flex; align-items: center; gap: 13px; width: 100%; text-align: left;
   background: transparent; border: none; border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-  padding: 10px 8px; cursor: pointer; color: inherit;
+  padding: 11px 10px; cursor: pointer; color: inherit; border-radius: 10px;
 }
-.ne-song:hover { background: rgba(255, 255, 255, 0.045); }
-.ne-song img { width: 46px; height: 46px; border-radius: 8px; object-fit: cover; flex: none; }
+.ne-song:hover { background: rgba(255, 255, 255, 0.05); }
+.ne-song img { width: 48px; height: 48px; border-radius: 10px; object-fit: cover; flex: none; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4); }
 .ne-song-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .ne-song-name { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ne-song-meta { color: #8b8b95; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -249,8 +436,8 @@ function formatDuration(seconds: number): string {
 .ne-play { color: #e52d27; font-size: 13px; }
 .ne-grid { max-width: 860px; margin: 0 auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px; }
 .ne-card { background: transparent; border: none; color: inherit; text-align: left; cursor: pointer; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.ne-card img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 12px; box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45); }
-.ne-card:hover img { transform: translateY(-2px); }
+.ne-card img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 14px; box-shadow: 0 12px 26px rgba(0, 0, 0, 0.5); }
+.ne-card:hover img { transform: translateY(-3px); }
 .ne-card img { transition: transform 0.15s ease; }
 .ne-card-name { font-size: 14px; font-weight: 600; line-height: 1.35; }
 .ne-card-meta { color: #8b8b95; font-size: 12px; }
