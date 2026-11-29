@@ -6,8 +6,8 @@ answers `/api/*` and `/media/*` itself. There is no Pages project and
 no second Worker.
 
 ```
+wrangler.toml (repo root) → Worker config: assets (dist) + D1/R2 bindings
 api/
-  wrangler.toml        → Worker config: assets (../dist) + D1/R2 bindings
   src/index.ts         → entry: /api|/media → handler, else static assets
   src/handler.ts       → the whole backend (auth, draft, publish)
   src/workers-types.d.ts
@@ -20,20 +20,20 @@ main):
 
 ```bash
 npm run build
-npx wrangler deploy --config api/wrangler.toml
+npx wrangler deploy
 ```
 
 ## Resources (already provisioned for the production account)
 
-- D1 database `needledrop` (bound as `DB`, see `api/wrangler.toml`)
+- D1 database `needledrop` (bound as `DB`, see the root `wrangler.toml`)
 - R2 bucket `needledrop-data` (bound as `MEDIA`) — published snapshots
   under `snapshots/`, uploads under `uploads/`
 
 ## Secrets (Worker secrets)
 
 ```bash
-npx wrangler secret put SESSION_SECRET --config api/wrangler.toml     # random; signs session cookies
-npx wrangler secret put ADMIN_SETUP_TOKEN --config api/wrangler.toml  # one-time first-run setup gate
+npx wrangler secret put SESSION_SECRET     # random; signs session cookies
+npx wrangler secret put ADMIN_SETUP_TOKEN  # one-time first-run setup gate
 ```
 
 First run: open `/admin`, enter the setup token and a password; the

@@ -1,7 +1,7 @@
 // NeedleDrop runs as ONE Cloudflare Worker (the only deployment):
 // it serves the built frontend from Workers Static Assets and routes
 // /api/* and /media/* to the backend handler. Bindings and secrets are
-// declared in api/wrangler.toml; see api/README.md.
+// declared in the root wrangler.toml; see api/README.md.
 import { handleRequest, type Env as ApiEnv } from './handler'
 
 interface Env extends ApiEnv {
@@ -15,7 +15,7 @@ export default {
       return handleRequest(request, env)
     }
     // Static frontend; unknown paths fall back to index.html
-    // (not_found_handling = "single-page-application" in wrangler.toml).
+    // (not_found_handling = "single-page-application" in the root wrangler.toml).
     return env.ASSETS.fetch(request)
   },
 }

@@ -71,13 +71,13 @@ npm run deploy   # builds, then `wrangler pages deploy` (asks you to log in once
 (Settings → Secrets and variables → Actions), the same pair used by your
 other Cloudflare projects:
 
-- `CLOUDFLARE_API_TOKEN` (needs the Cloudflare Pages: Edit permission)
+- `CLOUDFLARE_API_TOKEN` (needs Workers Scripts: Edit permission)
 - `CLOUDFLARE_ACCOUNT_ID`
 
-Notes: `wrangler.toml` names the Pages project `needledrop` (created on first
-deploy). `public/_redirects` provides the SPA fallback so deep links like
-`/album/3` work, and `public/_headers` sets security/cache headers. Custom
-domains are attached in the Pages project under Custom domains.
+Notes: the root `wrangler.toml` configures the single `needledrop`
+Worker (static assets + API). SPA fallback for deep links like
+`/album/3` comes from `not_found_handling = "single-page-application"`
+in that file, and `public/_headers` sets security/cache headers.
 
 ## How to Use
 
