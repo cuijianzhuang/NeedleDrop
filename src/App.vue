@@ -1,5 +1,5 @@
 <template>
-  <div class="app-container relative">
+  <div class="app-container relative" :class="{ 'public-ui': !isAdmin }">
     <!-- Fixed title area -->
     <div v-if="!isAdmin" class="title-container fixed z-10 top-0 left-0 right-0">
       <h1>{{ siteStore.title }}</h1>
@@ -18,7 +18,7 @@
   </div>
   
   <!-- Footer area - fixed at the bottom -->
-  <div v-if="!isAdmin" class="footer fixed z-10 bottom-0 left-0 right-0">
+  <div v-if="!isAdmin" class="footer fixed z-10 bottom-0 left-0 right-0 public-ui">
     <div class="flex justify-end w-full px-4 items-center">
       <template v-if="siteStore.hasStats">
         <p class="text-sm footer-item flex items-center">
@@ -148,6 +148,25 @@ body {
   min-height: 100vh;
   width: 100%;
   position: relative;
+}
+
+/* The public site is a player, not a document: dragging
+   across it must not select text or ghost-drag cover images —
+   the whole stage used to light up with selection highlight.
+   Scoped to the public chrome and views via .public-ui (the
+   admin console keeps normal selection); form fields inside
+   keep text selection so the search box still works. */
+.public-ui {
+  user-select: none;
+  -webkit-user-select: none;
+}
+.public-ui img {
+  -webkit-user-drag: none;
+}
+.public-ui input,
+.public-ui textarea {
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 /* Page transition animations */
