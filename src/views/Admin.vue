@@ -13,6 +13,7 @@ import {
   type NeteaseAccountPublic,
   type PublishVersion,
 } from '../services/adminApi'
+import AdminSelect from '../components/AdminSelect.vue'
 import { neteaseApi, parseNeteaseLink, type NeteaseCollection } from '../services/neteaseService'
 import { getSiteConfig, resolveMediaUrl } from '../config/site'
 
@@ -452,10 +453,11 @@ onMounted(() => {
         <div class="row ne-head"><h3 class="ne-title">从网易云导入</h3><span class="spacer"></span><span class="hint">导入为草稿，发布后才上线</span></div>
         <div class="row">
           <input v-model="neLink" class="grow" placeholder="粘贴歌单 / 专辑链接或 ID" />
-          <select v-model="neKind">
-            <option value="playlist">歌单</option>
-            <option value="album">专辑</option>
-          </select>
+          <AdminSelect
+            :model-value="neKind"
+            :options="[{ value: 'playlist', label: '歌单' }, { value: 'album', label: '专辑' }]"
+            @update:model-value="(v) => (neKind = v as 'playlist' | 'album')"
+          />
           <button :disabled="neBusy" @click="fetchNePreview">获取</button>
         </div>
         <div v-if="nePreview" class="ne-preview">
@@ -564,9 +566,7 @@ onMounted(() => {
           <div class="admin-fields">
             <label v-for="field in configGroupFields(group.keys)" :key="field.key" :class="{ wide: field.key === 'about' }">
               {{ field.label }}<span v-if="field.hint" class="hint">（{{ field.hint }}）</span>
-              <select v-if="field.options" v-model="draft.config[field.key]">
-                <option v-for="opt in field.options" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
-              </select>
+              <AdminSelect v-if="field.options" v-model="draft.config[field.key]" :options="field.options" block />
               <span v-else-if="field.color" class="row">
                 <input v-model="draft.config[field.key]" />
                 <input type="color" class="color-swatch" :value="colorValue(draft.config[field.key])" @input="onColorInput(field.key, $event)" />
