@@ -497,9 +497,10 @@ onMounted(() => {
       </div>
 
       <!-- Config tab -->
-      <div v-else-if="tab === 'config'" class="card">
+      <div v-else-if="tab === 'config'" class="tab-grid config-grid">
+      <div class="card">
         <div class="admin-fields">
-          <label v-for="field in CONFIG_FIELDS" :key="field.key" class="wide">
+          <label v-for="field in CONFIG_FIELDS" :key="field.key" :class="{ wide: field.key === 'about' }">
             {{ field.label }}<span v-if="field.hint" class="hint">（{{ field.hint }}）</span>
             <textarea v-if="field.key === 'about'" v-model="draft.config[field.key]" rows="5"></textarea>
             <input v-else v-model="draft.config[field.key]" />
@@ -512,7 +513,7 @@ onMounted(() => {
       </div>
 
       <!-- NetEase account (QR login for VIP playback) -->
-      <div v-if="tab === 'config'" class="card ne-account">
+      <div class="card ne-account">
         <h3 class="ne-title">网易云账号</h3>
         <div v-if="neAccount" class="row">
           <img v-if="neAccount.avatar" :src="neAccount.avatar" alt="" class="ne-avatar" />
@@ -540,8 +541,11 @@ onMounted(() => {
         </div>
       </div>
 
+      </div>
+
       <!-- Publish tab -->
-      <div v-else-if="tab === 'publish'" class="card">
+      <div v-else-if="tab === 'publish'" class="tab-grid publish-grid">
+      <div class="card">
         <div class="row">
           <input v-model="publishNote" placeholder="本次发布备注（可选）" class="grow" />
           <button class="primary" :disabled="busy" @click="doPublish">发布草稿</button>
@@ -558,7 +562,9 @@ onMounted(() => {
             <tr v-if="!versions.length"><td class="hint">暂无发布记录</td></tr>
           </tbody>
         </table>
-        <h4>审计日志（最近）</h4>
+      </div>
+      <div class="card">
+        <h4 style="margin-top: 0">审计日志（最近）</h4>
         <table class="admin-tracks">
           <tbody>
             <tr v-for="entry in auditEntries.slice(0, 20)" :key="entry.id">
@@ -569,40 +575,57 @@ onMounted(() => {
           </tbody>
         </table>
       </div>
+      </div>
     </template>
   </div>
 </template>
 
 <style scoped>
+/* The admin keeps the site's default wood-grain backdrop (body
+   BG.svg) — the shell only lays a translucent wash over it so the
+   panels stay readable. */
 .admin {
   position: fixed;
   inset: 0;
   overflow-y: auto;
-  background:
-    radial-gradient(1100px 500px at 50% -120px, rgba(229, 45, 39, 0.08), transparent 60%),
-    #0a0a0c;
+  background: rgba(12, 9, 7, 0.55);
   color: #ececf0;
-  padding: 28px clamp(14px, 4vw, 44px) 70px;
+  padding: 0 clamp(14px, 3vw, 40px) 60px;
   font-size: 14px;
   z-index: 30;
+  text-align: left;
 }
 
 /* ---------- shared ---------- */
 .card {
-  background: #141417;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(18, 16, 15, 0.92);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.09);
   border-radius: 16px;
   padding: 22px;
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.4);
 }
 .card h4 { font-size: 13px; font-weight: 700; letter-spacing: 0.04em; color: #c9c9d1; margin: 22px 0 10px; text-transform: uppercase; }
 label { display: block; margin-bottom: 13px; color: #a7a7b1; font-size: 13px; }
+select {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  margin-top: 6px;
+  background: rgba(10, 9, 9, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  color: #f4f4f6;
+  padding: 9px 12px;
+  font: inherit;
+  box-sizing: border-box;
+}
 input, textarea {
   display: block;
   width: 100%;
   margin-top: 6px;
-  background: #0d0d10;
-  border: 1px solid rgba(255, 255, 255, 0.13);
+  background: rgba(10, 9, 9, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 10px;
   color: #f4f4f6;
   padding: 9px 12px;
@@ -610,22 +633,25 @@ input, textarea {
   box-sizing: border-box;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
-input:focus, textarea:focus {
+.row input, .row select { margin-top: 0; }
+.row button { white-space: nowrap; flex: none; }
+.row select { flex: none; }
+input:focus, textarea:focus, select:focus {
   outline: none;
   border-color: rgba(229, 45, 39, 0.65);
   box-shadow: 0 0 0 3px rgba(229, 45, 39, 0.18);
 }
 button {
-  background: #232329;
+  background: #26221f;
   color: #ececf0;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.13);
   border-radius: 10px;
   padding: 8px 15px;
   cursor: pointer;
   font: inherit;
   transition: background 0.15s ease, border-color 0.15s ease, transform 0.05s ease;
 }
-button:hover { background: #2b2b33; }
+button:hover { background: #332d29; }
 button:active { transform: translateY(1px); }
 button.primary { background: #d42a24; border-color: #d42a24; color: #fff; font-weight: 600; }
 button.primary:hover { background: #e52d27; }
@@ -635,24 +661,24 @@ button.danger { color: #f87171; }
 button.danger-outline { color: #f87171; border-color: rgba(248, 113, 113, 0.35); background: transparent; }
 button:disabled { opacity: 0.5; cursor: default; }
 button.block { width: 100%; }
-.hint { color: #76767f; font-size: 12px; }
+.hint { color: #8f8a84; font-size: 12px; }
 .hint.pad { padding: 6px 2px; }
 .row { display: flex; gap: 8px; align-items: center; }
 .row .grow, .grow { flex: 1; }
 .row-end { text-align: right; }
 .spacer { flex: 1; }
 .banner {
-  max-width: 1120px;
-  margin: 0 auto 12px;
+  max-width: 1440px;
+  margin: 14px auto 0;
   padding: 10px 14px;
   border-radius: 10px;
   font-size: 13px;
 }
-.banner.error { background: rgba(248, 113, 113, 0.12); border: 1px solid rgba(248, 113, 113, 0.35); color: #fca5a5; }
-.banner.notice { background: rgba(74, 222, 128, 0.1); border: 1px solid rgba(74, 222, 128, 0.3); color: #86efac; }
+.banner.error { background: rgba(90, 20, 18, 0.85); border: 1px solid rgba(248, 113, 113, 0.4); color: #fca5a5; }
+.banner.notice { background: rgba(18, 60, 32, 0.85); border: 1px solid rgba(74, 222, 128, 0.35); color: #86efac; }
 
 /* ---------- auth ---------- */
-.auth-wrap { max-width: 400px; margin: 7vh auto 0; }
+.auth-wrap { max-width: 400px; margin: 8vh auto 0; }
 .auth-brand { text-align: center; margin-bottom: 26px; }
 .auth-brand h1 {
   font-family: 'Noto Serif SC', Georgia, serif;
@@ -660,8 +686,9 @@ button.block { width: 100%; }
   font-weight: 700;
   letter-spacing: 0.06em;
   margin-top: 16px;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.6);
 }
-.auth-brand p { color: #8b8b95; margin-top: 5px; font-size: 13px; letter-spacing: 0.3em; }
+.auth-brand p { color: #cfc8c0; margin-top: 5px; font-size: 13px; letter-spacing: 0.3em; }
 .auth-disc {
   width: 74px; height: 74px; margin: 0 auto;
   border-radius: 50%;
@@ -673,11 +700,12 @@ button.block { width: 100%; }
 .auth-disc span { width: 26px; height: 26px; border-radius: 50%; background: #e52d27; box-shadow: inset 0 0 0 3px rgba(0, 0, 0, 0.25); }
 @keyframes auth-spin { to { transform: rotate(360deg); } }
 .auth-card {
-  background: #141417;
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(18, 16, 15, 0.94);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 18px;
   padding: 26px 26px 22px;
-  box-shadow: 0 24px 50px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 24px 50px rgba(0, 0, 0, 0.5);
 }
 .auth-card h3 { font-size: 17px; font-weight: 700; margin-bottom: 6px; }
 .auth-text { color: #9a9aa5; font-size: 13px; margin-bottom: 16px; line-height: 1.6; }
@@ -688,13 +716,22 @@ button.block { width: 100%; }
 
 /* ---------- console shell ---------- */
 .admin-head {
+  position: sticky;
+  top: 0;
+  z-index: 5;
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 16px;
-  max-width: 1120px;
-  margin: 0 auto 18px;
+  max-width: 1440px;
+  margin: 14px auto 18px;
+  padding: 10px 16px;
   flex-wrap: wrap;
+  background: rgba(18, 16, 15, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 16px;
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(10px);
 }
 .brand { display: flex; align-items: center; gap: 11px; }
 .brand-disc {
@@ -705,15 +742,33 @@ button.block { width: 100%; }
 }
 .brand-disc span { width: 12px; height: 12px; border-radius: 50%; background: #e52d27; }
 .admin-head h2 { font-family: 'Noto Serif SC', Georgia, serif; font-size: 20px; font-weight: 700; letter-spacing: 0.04em; }
-.admin-head h2 span { font-family: inherit; font-size: 13px; color: #8b8b95; letter-spacing: 0.2em; margin-left: 4px; }
-.admin-tabs { display: flex; gap: 4px; background: #141417; border: 1px solid rgba(255, 255, 255, 0.08); padding: 4px; border-radius: 999px; }
+.admin-head h2 span { font-family: inherit; font-size: 13px; color: #b8b2aa; letter-spacing: 0.2em; margin-left: 4px; }
+.admin-tabs { display: flex; gap: 4px; background: rgba(18, 16, 15, 0.92); border: 1px solid rgba(255, 255, 255, 0.09); padding: 4px; border-radius: 999px; }
 .admin-tabs button { border: none; background: transparent; border-radius: 999px; padding: 7px 18px; color: #9a9aa5; }
 .admin-tabs button:hover { background: rgba(255, 255, 255, 0.05); color: #ececf0; }
 .admin-tabs button.active { background: #d42a24; color: #fff; font-weight: 600; }
 
+/* ---------- tab grids (config / publish) ---------- */
+.tab-grid {
+  max-width: 1440px;
+  margin: 0 auto;
+  display: grid;
+  gap: 16px;
+  align-items: start;
+}
+.config-grid { grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); }
+.publish-grid { grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr); }
+.admin > .card { max-width: 1440px; margin: 0 auto; box-sizing: border-box; }
+
 /* ---------- library ---------- */
-.admin-library { max-width: 1120px; margin: 0 auto; display: flex; gap: 16px; align-items: flex-start; }
-.admin-albums { width: 262px; flex: none; display: flex; flex-direction: column; gap: 7px; padding: 14px; }
+.admin-library { max-width: 1440px; margin: 0 auto; display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; align-items: start; }
+.admin-albums {
+  position: sticky;
+  top: 96px;
+  max-height: calc(100vh - 122px);
+  overflow-y: auto;
+  display: flex; flex-direction: column; gap: 7px; padding: 14px;
+}
 .admin-album-item {
   display: flex; gap: 11px; align-items: center; text-align: left;
   background: transparent; border: 1px solid transparent; padding: 8px; border-radius: 12px;
@@ -722,57 +777,52 @@ button.block { width: 100%; }
 .admin-album-item.active { border-color: rgba(229, 45, 39, 0.5); background: rgba(229, 45, 39, 0.09); }
 .admin-album-item img { width: 42px; height: 42px; object-fit: cover; border-radius: 8px; flex: none; box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4); }
 .album-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.admin-album-item small { display: block; color: #76767f; margin-top: 2px; }
-.admin-editor { flex: 1; min-width: 0; }
+.admin-album-item small { display: block; color: #8f8a84; margin-top: 2px; }
+.admin-editor { min-width: 0; }
 .editor-head { display: flex; gap: 14px; align-items: center; margin-bottom: 18px; }
 .editor-cover { width: 56px; height: 56px; object-fit: cover; border-radius: 10px; box-shadow: 0 8px 18px rgba(0, 0, 0, 0.45); }
 .editor-head h3 { font-size: 17px; font-weight: 700; }
-.ne-import { margin-bottom: 14px; }
-.ne-title { margin: 0 0 10px; font-size: 15px; }
-.ne-preview { display: flex; gap: 12px; align-items: center; margin-top: 12px; }
-.ne-preview img { width: 56px; height: 56px; border-radius: 8px; object-fit: cover; }
-.ne-preview-meta { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.ne-account { margin-top: 14px; }
-.ne-avatar { width: 34px; height: 34px; border-radius: 50%; }
-.ne-vip { margin-left: 8px; background: #e52d27; color: #fff; font-size: 11px; font-weight: 700; border-radius: 4px; padding: 1px 6px; }
-.ne-qr { margin-top: 12px; }
-.ne-qr img { width: 216px; height: 216px; border-radius: 12px; }
-.ne-cookie { margin-top: 14px; border-top: 1px solid rgba(128, 128, 140, 0.18); padding-top: 12px; }
 .admin-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
 .admin-fields .wide { grid-column: 1 / -1; }
 label.upload {
-  flex: none; margin: 6px 0 0; background: #232329; border: 1px solid rgba(255, 255, 255, 0.12);
+  flex: none; margin: 6px 0 0; background: #26221f; border: 1px solid rgba(255, 255, 255, 0.13);
   border-radius: 10px; padding: 9px 13px; cursor: pointer; color: #ececf0; font-size: 13px;
 }
-label.upload:hover { background: #2b2b33; }
+label.upload:hover { background: #332d29; }
 /* The file input lives inside its label button; the generic input rule
    above would otherwise un-hide it and render the native control. */
 .admin input[type='file'] { display: none; }
 .admin-tracks { width: 100%; border-collapse: collapse; }
-.admin-tracks td, .admin-tracks th { padding: 6px; border-bottom: 1px solid rgba(255, 255, 255, 0.055); text-align: left; vertical-align: middle; }
+.admin-tracks td, .admin-tracks th { padding: 6px; border-bottom: 1px solid rgba(255, 255, 255, 0.06); text-align: left; vertical-align: middle; }
 .admin-tracks th { color: #8b8b95; font-size: 12px; font-weight: 600; }
-.admin-tracks tbody tr:hover { background: rgba(255, 255, 255, 0.025); }
+.admin-tracks tbody tr:hover { background: rgba(255, 255, 255, 0.03); }
 .admin-tracks input { margin-top: 0; }
-.admin-tracks .num { color: #76767f; width: 34px; }
+.admin-tracks .num { color: #8f8a84; width: 34px; }
 .track-actions { white-space: nowrap; width: 118px; text-align: right; }
 .admin-actions { display: flex; gap: 8px; margin-top: 18px; align-items: center; }
-.admin > .card { max-width: 1120px; margin: 0 auto; box-sizing: border-box; }
 
-@media (max-width: 760px) {
-  .admin-library { flex-direction: column; }
-  .admin-albums { width: 100%; box-sizing: border-box; }
-  .ne-import { margin-bottom: 14px; }
+/* ---------- netease ---------- */
+.ne-import { max-width: 1440px; margin: 0 auto 16px; box-sizing: border-box; }
 .ne-title { margin: 0 0 10px; font-size: 15px; }
 .ne-preview { display: flex; gap: 12px; align-items: center; margin-top: 12px; }
 .ne-preview img { width: 56px; height: 56px; border-radius: 8px; object-fit: cover; }
 .ne-preview-meta { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.ne-account { margin-top: 14px; }
+.ne-account { margin-top: 0; }
 .ne-avatar { width: 34px; height: 34px; border-radius: 50%; }
 .ne-vip { margin-left: 8px; background: #e52d27; color: #fff; font-size: 11px; font-weight: 700; border-radius: 4px; padding: 1px 6px; }
 .ne-qr { margin-top: 12px; }
 .ne-qr img { width: 216px; height: 216px; border-radius: 12px; }
-.ne-cookie { margin-top: 14px; border-top: 1px solid rgba(128, 128, 140, 0.18); padding-top: 12px; }
-.admin-fields { grid-template-columns: 1fr; }
+.ne-cookie { margin-top: 14px; border-top: 1px solid rgba(255, 255, 255, 0.07); padding-top: 12px; }
+.ne-cookie .row { margin-top: 8px; }
+.ne-cookie input { margin-top: 0; }
+
+@media (max-width: 980px) {
+  .config-grid, .publish-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 760px) {
+  .admin-library { grid-template-columns: 1fr; }
+  .admin-albums { position: static; max-height: none; width: 100%; box-sizing: border-box; }
+  .admin-fields { grid-template-columns: 1fr; }
   .admin-head { justify-content: center; }
 }
 </style>
