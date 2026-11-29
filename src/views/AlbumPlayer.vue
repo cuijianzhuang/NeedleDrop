@@ -103,25 +103,18 @@ const toneArmRotation = computed(() => {
     return -5; // Starting playback position
   }
   
-  // Calculate total album progress
-  // 1. Progress of completed tracks
-  const completedTracksProgress = currentTrackIndex.value / totalTracks.value;
-  
-  // 2. Progress of the current track
-  const currentTrackProgress = playerStore.currentTime / (playerStore.duration || 1);
-  
-  // 3. Portion of the current track within the total album
-  const currentTrackPortion = 1 / totalTracks.value;
-  
-  // 4. Total progress = completed tracks progress + (current track progress * current track portion)
-  const totalProgress = completedTracksProgress + (currentTrackProgress * currentTrackPortion);
-  
-  // Calculate rotation angle: from -5 degrees (record edge) to 33 degrees (record center)
-  // Total rotation angle is 38 degrees
-  const startAngle = -5;
-  const totalRotationAngle = 38;
-  
-  return startAngle + (totalProgress * totalRotationAngle);
+  // The needle tracks the groove of the CURRENT track: it
+  // drops at the record's edge (-5deg) when a track starts
+  // and walks to the run-out (33deg) by the track's end, then
+  // swings back for the next track. The previous mapping
+  // spread the walk over the whole album side, which moved
+  // the arm only ~4deg per track — imperceptible next to the
+  // spinning record, so the arm read as frozen while playing.
+  const trackProgress = Math.min(1, Math.max(0,
+    playerStore.currentTime / (playerStore.duration || 1)));
+
+  // Rotation: -5deg (edge) to 33deg (run-out), 38deg of travel.
+  return -5 + (trackProgress * 38);
 });
 
 // --- Page-transition choreography (the reference's, 1:1) ----------
