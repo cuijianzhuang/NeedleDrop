@@ -47,6 +47,7 @@ export const neteaseApi = {
   playlist: (id: number) => call<NeteaseCollection>(`/playlist?id=${id}`),
   album: (id: number) => call<NeteaseCollection>(`/album?id=${id}`),
   lyric: (id: number) => call<{ lyric: string; tlyric: string }>(`/lyric?id=${id}`),
+  fm: () => call<{ songs: NeteaseSongItem[] }>('/fm'),
   songUrl: async (id: number): Promise<string | null> => {
     const data = await call<{ url: string | null }>(`/song-url?id=${id}`)
     return data.url
@@ -99,9 +100,9 @@ export function collectionToAlbum(collection: NeteaseCollection): Album {
 }
 
 /** Build a playable queue album from a list of search-result songs. */
-export function songsToQueueAlbum(songs: NeteaseSongItem[], title: string): Album {
+export function songsToQueueAlbum(songs: NeteaseSongItem[], title: string, id = 'netease-queue'): Album {
   return {
-    id: 'netease-queue',
+    id,
     folder: '',
     artist: '网易云音乐',
     title,

@@ -2,6 +2,7 @@ import {
   neteaseAccount,
   neteaseAlbum,
   neteaseLyric,
+  neteasePersonalFm,
   neteasePlaylist,
   neteaseQrCheck,
   neteaseQrKey,
@@ -797,6 +798,9 @@ async function handleNetease(request: Request, env: Env, path: string, url: URL)
         }
       }
       return json(request, { url: songUrl })
+    }
+    if (path === '/api/netease/fm') {
+      return json(request, await neteasePersonalFm(cookie))
     }
     if (path === '/api/netease/lyric') {
       const id = Number(url.searchParams.get('id') || 0)
