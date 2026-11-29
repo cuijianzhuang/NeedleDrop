@@ -1139,7 +1139,19 @@ button.block { width: 100%; }
 .brand-disc span { width: 12px; height: 12px; border-radius: 50%; background: #e52d27; }
 .admin-head h2 { font-family: 'Noto Serif SC', Georgia, serif; font-size: 20px; font-weight: 700; letter-spacing: 0.04em; }
 .admin-head h2 span { font-family: inherit; font-size: 13px; color: #b8b2aa; letter-spacing: 0.2em; margin-left: 4px; }
-.admin-tabs { display: flex; gap: 4px; background: rgba(18, 16, 15, 0.92); border: 1px solid rgba(255, 255, 255, 0.09); padding: 4px; border-radius: 999px; }
+.admin-tabs {
+  /* Truly centred in the header: with space-between the pill used
+     to sit right of centre because the brand block is wider than
+     the logout button. Absolute centring ignores both. */
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: flex; gap: 4px; background: rgba(18, 16, 15, 0.92); border: 1px solid rgba(255, 255, 255, 0.09); padding: 4px; border-radius: 999px;
+}
+@media (max-width: 700px) {
+  .admin-tabs { position: static; transform: none; order: 3; width: 100%; justify-content: center; }
+}
 .admin-tabs button { border: none; background: transparent; border-radius: 999px; padding: 7px 18px; color: #9a9aa5; }
 .admin-tabs button:hover { background: rgba(255, 255, 255, 0.05); color: #ececf0; }
 .admin-tabs button.active { background: #d42a24; color: #fff; font-weight: 600; }
