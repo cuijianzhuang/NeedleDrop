@@ -1,5 +1,5 @@
 <template>
-  <div class="browse">
+  <div v-if="!isMobileViewport" class="browse">
     <!-- Toolbar: grid view only (the reference home is a clean Cover Flow) -->
     <div v-if="view === 'grid'" class="browse-toolbar">
       <input
@@ -71,7 +71,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onActivated, onMounted, ref, watch } from 'vue'
+import { computed, onActivated, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import CoverFlow from '../components/CoverFlow.vue'
 import miniRecord from '../assets/now-playing-record.svg'
@@ -87,6 +87,25 @@ const router = useRouter()
 const route = useRoute()
 const libraryStore = useLibraryStore()
 const playerStore = usePlayerStore()
+
+// Mobile gets no browse page at all: on a small viewport the
+// app shows only the iPod theme, so landing or returning here
+// forwards straight to the iPod player (which carries its own
+// menu, album list and Cover Flow inside the click-wheel UI).
+// Same predicate AlbumPlayer uses to pick the iPod skin; the
+// template below renders nothing while it matches, so the
+// desktop Cover Flow never flashes on a phone.
+const mobileQuery = window.matchMedia('(max-width: 768px), (max-height: 500px)')
+const isMobileViewport = ref(mobileQuery.matches)
+function leaveBrowseForIpod() {
+  if (isMobileViewport.value) router.replace('/playing')
+}
+function onMobileViewportChange(e: MediaQueryListEvent) {
+  isMobileViewport.value = e.matches
+  leaveBrowseForIpod()
+}
+mobileQuery.addEventListener('change', onMobileViewportChange)
+onUnmounted(() => mobileQuery.removeEventListener('change', onMobileViewportChange))
 
 const coverFlowRef = ref<InstanceType<typeof CoverFlow> | null>(null)
 const query = ref('')
@@ -149,6 +168,7 @@ watch(
   },
 )
 onActivated(() => {
+  leaveBrowseForIpod()
   if (pageTransition.phase === 'idle') coverFlowRef.value?.resetItems()
 })
 
@@ -159,6 +179,7 @@ function handleImageError(event: Event) {
 }
 
 onMounted(async () => {
+  leaveBrowseForIpod()
   if (!libraryStore.isLoaded) await libraryStore.fetchLibrary()
 })
 </script>
