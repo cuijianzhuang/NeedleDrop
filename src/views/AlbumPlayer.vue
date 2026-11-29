@@ -179,14 +179,33 @@ function animateArmIn(duration: number, delay: number) {
 }
 
 function fadeUpControls() {
-  controlsRef.value?.animate(
+  const ctl = controlsRef.value;
+  ctl?.getAnimations().forEach((a) => a.cancel());
+  ctl?.animate(
     [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'translateY(0px)' }],
     { duration: 200, easing: 'ease-out' },
   );
 }
 
+/** The reference presets the set-piece the moment the player
+ *  page renders under the landing flyer: record tucked into
+ *  the sleeve (-120px), arm swung away (-30deg), controls
+ *  invisible — so nothing is ever seen in its final pose
+ *  before its cue. Without this, our record sat fully out,
+ *  the arm parked and the controls lit during the landing,
+ *  then all three snapped back and replayed their entrances
+ *  when the set-piece started. Held with fill:'forwards'
+ *  until the set-piece animations replace them. */
+function presetEntryPoses() {
+  recordRef.value?.animate([{ transform: 'translateX(-120px)' }], { duration: 0, fill: 'forwards' });
+  armRef.value?.animate([{ transform: 'rotate(-30deg)' }], { duration: 0, fill: 'forwards' });
+  controlsRef.value?.animate([{ opacity: 0 }], { duration: 0, fill: 'forwards' });
+}
+
 function playEntrySetPiece() {
-  recordRef.value?.animate(
+  const rec = recordRef.value;
+  rec?.getAnimations().forEach((a) => a.cancel());
+  rec?.animate(
     [{ transform: 'translateX(-120px)' }, { transform: 'translateX(0px)' }],
     { duration: 400, easing: 'cubic-bezier(0.2, 0, 0, 1)' },
   );
@@ -208,6 +227,7 @@ async function playEnterAnimation() {
       endTransition();
       return;
     }
+    presetEntryPoses();
     await landFlyer(box);
     endTransition();
     playEntrySetPiece();
