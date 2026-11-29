@@ -17,6 +17,7 @@ import {
   metingTracks,
   MetingError,
   type MetingConfig,
+  type MetingServer,
   type MetingTrack,
 } from './meting'
 
@@ -559,6 +560,22 @@ async function handleAdmin(request: Request, env: Env, path: string): Promise<Re
     return json(request, await readDraft(env))
   }
 
+  const albumSyncMatch = path.match(/^\/api\/admin\/albums\/(.+)\/sync$/)
+  if (albumSyncMatch && request.method === 'POST') {
+    const albumId = decodeURIComponent(albumSyncMatch[1])
+    try {
+      const result = await syncSourceAlbum(env, albumId)
+      if (result.changed) await audit(env, 'album.sync', albumId)
+      return json(request, { ok: true, ...result })
+    } catch (error) {
+      return json(request, { error: error instanceof Error ? error.message : 'sync failed' }, 400)
+    }
+  }
+  if (path === '/api/admin/sync-sources' && request.method === 'POST') {
+    const summary = await syncAllSourceAlbums(env)
+    if (summary.changed > 0) await audit(env, 'album.sync_all', `changed=${summary.changed}`)
+    return json(request, { ok: true, ...summary })
+  }
   const albumMatch = path.match(/^\/api\/admin\/albums\/(.+)$/)
   if (albumMatch && request.method === 'PUT') {
     const id = decodeURIComponent(albumMatch[1])
@@ -920,6 +937,155 @@ async function handleSource(request: Request, env: Env, path: string, url: URL):
     return json(request, { error: 'meting request failed' }, 502)
   }
   return json(request, { error: 'not found' }, 404)
+}
+
+// ------------------------------------------------------------- source sync
+
+/** Online-source albums carry their origin in the album id:
+ *  netease-album-<id> / netease-playlist-<id> (native adapter)
+ *  and <server>-playlist-<id> for the Meting sources. Anything
+ *  else is a local album and never syncs. */
+type SourceAlbumRef =
+  | { via: 'netease'; kind: 'album' | 'playlist'; sourceId: string }
+  | { via: 'meting'; server: MetingServer; sourceId: string }
+
+function sourceAlbumRef(albumId: string): SourceAlbumRef | null {
+  const ne = albumId.match(/^netease-(album|playlist)-(\d+)$/)
+  if (ne) return { via: 'netease', kind: ne[1] as 'album' | 'playlist', sourceId: ne[2] }
+  const me = albumId.match(/^(tencent|qishui|kugou)-playlist-(.+)$/)
+  if (me) return { via: 'meting', server: me[1] as MetingServer, sourceId: me[2] }
+  return null
+}
+
+interface SourceSong {
+  ref: string
+  title: string
+  duration: number
+}
+
+async function fetchSourceSongs(
+  env: Env,
+  albumId: string,
+): Promise<{ cover: string; songs: SourceSong[] } | null> {
+  const ref = sourceAlbumRef(albumId)
+  if (!ref) return null
+  if (ref.via === 'netease') {
+    const accounts = await readNeteaseAccounts(env)
+    const cookie = accounts[0]?.cookie ?? ''
+    const collection =
+      ref.kind === 'album'
+        ? await neteaseAlbum(Number(ref.sourceId), cookie)
+        : await neteasePlaylist(Number(ref.sourceId), cookie)
+    return {
+      cover: collection.cover,
+      songs: collection.songs.map((s) => ({
+        ref: `netease:${s.id}`,
+        title: s.name,
+        duration: s.duration,
+      })),
+    }
+  }
+  const cfg = await getMetingConfig(env)
+  if (!cfg) return null
+  const tracks = await metingTracks(cfg, ref.server, 'playlist', ref.sourceId)
+  return {
+    cover: tracks[0]?.pic ?? '',
+    songs: tracks.map((track) => ({
+      ref: `${ref.server}:${String(track.id)}`,
+      title: track.title || track.name || '',
+      duration: metingDurationSeconds(ref.server, track.duration),
+    })),
+  }
+}
+
+/** Re-fetch one source album and rewrite its draft tracks when
+ *  the upstream list (order included) or the cover changed.
+ *  The draft's title/artist are the owner's curation and are
+ *  NOT overwritten. */
+async function syncSourceAlbum(
+  env: Env,
+  albumId: string,
+): Promise<{ changed: boolean; before: number; after: number }> {
+  const album = await env.DB.prepare('SELECT id, cover_key FROM albums WHERE id = ?')
+    .bind(albumId)
+    .first<{ id: string; cover_key: string }>()
+  if (!album) throw new Error('album not found')
+  const { results: existing } = await env.DB.prepare(
+    'SELECT file_key FROM tracks WHERE album_id = ? ORDER BY track_no, id',
+  )
+    .bind(albumId)
+    .all<{ file_key: string }>()
+  const fetched = await fetchSourceSongs(env, albumId)
+  if (!fetched) throw new Error('not a syncable source album')
+  const before = existing.length
+  const after = fetched.songs.length
+  const sameList = before === after && existing.every((row, i) => row.file_key === fetched.songs[i].ref)
+  const sameCover = !fetched.cover || fetched.cover === album.cover_key
+  if (sameList && sameCover) return { changed: false, before, after }
+  const statements = [
+    env.DB.prepare('DELETE FROM tracks WHERE album_id = ?').bind(albumId),
+    ...fetched.songs.map((song, i) =>
+      env.DB.prepare(
+        'INSERT INTO tracks (id, album_id, title, file_key, track_no, duration) VALUES (?, ?, ?, ?, ?, ?)',
+      ).bind(
+        `${albumId}-t${song.ref.slice(song.ref.indexOf(':') + 1)}`,
+        albumId,
+        song.title,
+        song.ref,
+        i + 1,
+        song.duration || null,
+      ),
+    ),
+  ]
+  if (!sameCover) {
+    statements.push(
+      env.DB.prepare('UPDATE albums SET cover_key = ? WHERE id = ?').bind(fetched.cover, albumId),
+    )
+  }
+  await env.DB.batch(statements)
+  return { changed: true, before, after }
+}
+
+async function syncAllSourceAlbums(
+  env: Env,
+): Promise<{ checked: number; changed: number; failed: number }> {
+  const { results: albums } = await env.DB.prepare('SELECT id FROM albums ORDER BY sort, id').all<{
+    id: string
+  }>()
+  let checked = 0
+  let changed = 0
+  let failed = 0
+  for (const album of albums) {
+    if (!sourceAlbumRef(album.id)) continue
+    checked++
+    try {
+      const result = await syncSourceAlbum(env, album.id)
+      if (result.changed) changed++
+    } catch {
+      failed++
+    }
+  }
+  return { checked, changed, failed }
+}
+
+/** Daily cron entry: refresh every source album in the draft
+ *  and, when anything actually changed, publish a new snapshot
+ *  so the site stays current on its own. Gated by the
+ *  sourceAutoSync config value (on unless explicitly 'false'). */
+export async function runScheduledSync(env: Env): Promise<void> {
+  const flag = (await getConfigValue(env, 'sourceAutoSync')) || ''
+  if (flag === 'false') return
+  const summary = await syncAllSourceAlbums(env)
+  if (summary.changed > 0) {
+    await publishSnapshots(env, `自动同步 ${summary.changed} 张专辑`)
+  }
+  if (summary.checked > 0) {
+    await audit(
+      env,
+      'album.auto_sync',
+      `checked=${summary.checked} changed=${summary.changed} failed=${summary.failed}`,
+    )
+  }
 }
 
 // ------------------------------------------------------------- router

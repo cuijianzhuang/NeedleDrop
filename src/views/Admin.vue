@@ -51,7 +51,7 @@ const selected = computed<DraftAlbum | null>(
 
 const CONFIG_GROUPS: { title: string; keys: string[] }[] = [
   { title: '基本信息', keys: ['title', 'subtitle', 'description', 'authorName', 'authorUrl', 'baseUrl', 'about'] },
-  { title: '播放与统计', keys: ['mediaBaseUrl', 'playerSkin', 'wheelColor', 'neteaseEnabled', 'statsApiUrl', 'umamiSrc', 'umamiWebsiteId'] },
+  { title: '播放与统计', keys: ['mediaBaseUrl', 'playerSkin', 'wheelColor', 'neteaseEnabled', 'sourceAutoSync', 'statsApiUrl', 'umamiSrc', 'umamiWebsiteId'] },
 ]
 const configGroupFields = (keys: string[]) => CONFIG_FIELDS.filter((f) => keys.includes(f.key))
 
@@ -95,6 +95,7 @@ const CONFIG_FIELDS: { key: string; label: string; hint?: string; options?: { va
   { key: 'playerSkin', label: '播放器皮肤', hint: '手机端始终 iPod', options: [{ value: 'vinyl', label: '黑胶唱机' }, { value: 'ipod', label: 'iPod' }] },
   { key: 'wheelColor', label: 'iPod 滚轮色', hint: '点色块选色，或直接填 #rrggbb', color: true },
   { key: 'neteaseEnabled', label: '网易云对接', hint: '搜索页与导入', options: [{ value: 'true', label: '开启' }, { value: 'false', label: '关闭' }] },
+  { key: 'sourceAutoSync', label: '在线专辑自动更新', hint: '每日凌晨同步并发布', options: [{ value: 'true', label: '开启' }, { value: 'false', label: '关闭' }] },
   { key: 'statsApiUrl', label: '统计接口地址' },
   { key: 'umamiSrc', label: 'Umami 脚本地址' },
   { key: 'umamiWebsiteId', label: 'Umami 站点 ID' },
@@ -471,6 +472,46 @@ const metingHasToken = ref(false)
 const metingBusy = ref(false)
 const metingResults = ref<{ server: string; ok: boolean; count?: number; code?: string }[]>([])
 
+// --- source album sync (manual; the daily cron is separate) ---
+const syncBusy = ref(false)
+
+async function reloadDraft() {
+  const data = await adminApi.draft().catch(() => null)
+  if (data) draft.value = data
+}
+async function syncSelected() {
+  if (!selected.value || syncBusy.value) return
+  syncBusy.value = true
+  try {
+    const r = await adminApi.syncAlbum(selected.value.id)
+    if (r.changed) {
+      notice.value = `已同步：${r.before} → ${r.after} 首（草稿，发布后生效）`
+      await reloadDraft()
+    } else {
+      notice.value = '已是最新，无变化'
+    }
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    syncBusy.value = false
+  }
+}
+async function syncAllSources() {
+  if (syncBusy.value) return
+  syncBusy.value = true
+  try {
+    const r = await adminApi.syncSources()
+    notice.value = r.checked
+      ? `同步完成：检查 ${r.checked} 张，更新 ${r.changed} 张${r.failed ? `，失败 ${r.failed} 张` : ''}（草稿，发布后生效）`
+      : '没有可同步的在线专辑'
+    if (r.changed) await reloadDraft()
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    syncBusy.value = false
+  }
+}
+
 async function loadMeting() {
   const s = await adminApi.metingStatus().catch(() => null)
   if (s) {
@@ -648,6 +689,7 @@ onMounted(() => {
         <aside class="admin-albums card">
           <div class="albums-head"><span>专辑</span><span class="hint">{{ draft.albums.length }} 张 · 拖动排序</span></div>
           <button class="primary block" @click="newAlbum">+ 新建专辑</button>
+          <button class="block" :disabled="syncBusy" @click="syncAllSources">同步全部在线专辑</button>
           <button
             v-for="album in draft.albums"
             :key="album.id"
@@ -685,6 +727,7 @@ onMounted(() => {
                 <span v-else-if="selected.id.startsWith('qishui-')" class="chip">汽水歌单</span>
                 <span v-else-if="selected.id.startsWith('kugou-')" class="chip">酷狗歌单</span>
                 <span v-else-if="selected.id.startsWith('netease-')" class="chip">网易云</span>
+                <button v-if="sourceChip(selected)" class="ghost chip-btn" :disabled="syncBusy" @click="syncSelected">立即同步</button>
               </p>
             </div>
           </div>
@@ -1155,6 +1198,7 @@ label.upload:hover { background: #332d29; }
 .album-meta { white-space: normal; }
 .album-line1 { display: block; font-weight: 600; color: #ece7df; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .album-line2 { display: block; color: #b6b0a8; font-size: 12.5px; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip-btn { margin-left: 8px; padding: 1px 10px; font-size: 12px; }
 .mini-chip { display: inline-block; margin-left: 7px; padding: 0 6px; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 999px; font-size: 10.5px; line-height: 16px; color: #cfc9c0; vertical-align: 1px; }
 .color-swatch { flex: none; width: 42px; height: 38px; padding: 2px; margin-top: 6px; background: #26221f; border: 1px solid rgba(255, 255, 255, 0.13); border-radius: 10px; cursor: pointer; }
 </style>

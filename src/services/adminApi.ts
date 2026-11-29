@@ -92,6 +92,15 @@ export const adminApi = {
     }),
   logout: () => call<{ ok: boolean }>('/api/admin/logout', { method: 'POST' }),
   draft: () => call<Draft>('/api/admin/draft'),
+  syncAlbum: (id: string) =>
+    call<{ ok: boolean; changed: boolean; before: number; after: number }>(
+      `/api/admin/albums/${encodeURIComponent(id)}/sync`,
+      { method: 'POST' },
+    ),
+  syncSources: () =>
+    call<{ ok: boolean; checked: number; changed: number; failed: number }>('/api/admin/sync-sources', {
+      method: 'POST',
+    }),
   saveAlbum: (album: DraftAlbum) =>
     call<{ ok: boolean }>(`/api/admin/albums/${encodeURIComponent(album.id)}`, {
       method: 'PUT',

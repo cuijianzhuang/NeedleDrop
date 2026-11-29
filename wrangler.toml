@@ -12,6 +12,11 @@ directory = "dist"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
 
+# Daily 03:00 Asia/Shanghai (19:00 UTC): auto-update imported
+# playlists / albums from their online sources.
+[triggers]
+crons = ["0 19 * * *"]
+
 [[d1_databases]]
 binding = "DB"
 database_name = "needledrop"
