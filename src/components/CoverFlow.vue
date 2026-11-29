@@ -5,6 +5,7 @@
     @pointerdown="onPointerDown"
     @pointermove="onPointerMove"
     @pointerup="onPointerUp"
+    @pointercancel="onPointerUp"
   >
     <!-- Blurred backdrop of the focused cover -->
     <div
@@ -42,100 +43,182 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { Album } from '../services/musicService'
+import {
+  approach,
+  clampPosition,
+  DRAG_PX_PER_ALBUM,
+  momentumTarget,
+  opacityForOffset,
+  rotationForOffset,
+  wheelToTarget,
+} from '../utils/coverFlowMotion'
 
 const props = defineProps<{ albums: Album[] }>()
 const emit = defineEmits<{ (e: 'select', album: Album): void }>()
 
-const focusIndex = ref(0)
+/** Continuous scroll model: `position` is a float (album units) that
+ *  the render follows exactly; input moves `target`, and a rAF loop
+ *  eases position onto it. The focused album is the nearest integer. */
+const position = ref(0)
+const target = ref(0)
+
+const focusIndex = computed(() =>
+  clampPosition(Math.round(position.value), props.albums.length),
+)
+const focused = computed(() => props.albums[focusIndex.value] ?? null)
 
 watch(
   () => props.albums,
   () => {
-    if (focusIndex.value >= props.albums.length) focusIndex.value = 0
+    position.value = clampPosition(position.value, props.albums.length)
+    target.value = clampPosition(target.value, props.albums.length)
   },
 )
 
-const focused = computed(() => props.albums[focusIndex.value] ?? null)
-
 const visibleItems = computed(() => {
-  const items: { album: Album; offset: number }[] = []
-  for (let offset = -5; offset <= 5; offset++) {
-    const album = props.albums[focusIndex.value + offset]
-    if (album) items.push({ album, offset })
+  const items: { album: Album; index: number; offset: number }[] = []
+  const from = Math.max(0, Math.floor(position.value) - 5)
+  const to = Math.min(props.albums.length - 1, Math.ceil(position.value) + 5)
+  for (let i = from; i <= to; i++) {
+    items.push({ album: props.albums[i], index: i, offset: i - position.value })
   }
   return items
 })
 
 function itemStyle(offset: number) {
   const abs = Math.abs(offset)
-  const sign = Math.sign(offset)
-  if (offset === 0) {
-    return { transform: 'translateZ(50px)', zIndex: 10, opacity: 1 }
-  }
-  // Reference geometry: ~54deg side angle, wide uniform spacing, gentle
-  // Z recession — side covers keep a readable sliver of front face.
+  // Z: the focused cover sits at +50px, reaching the classic -65px
+  // recession at |offset| 1 and continuing linearly beyond it.
+  const z = abs <= 1 ? 50 - 115 * abs : -65 * abs
+  const opacity = opacityForOffset(offset)
   return {
-    transform: `translateX(${offset * 59}%) translateZ(${-abs * 65}px) rotateY(${-sign * 54}deg)`,
-    zIndex: 10 - abs,
-    opacity: abs > 4 ? 0 : 1,
-    pointerEvents: abs > 4 ? ('none' as const) : ('auto' as const),
+    transform: `translateX(${offset * 59}%) translateZ(${z}px) rotateY(${rotationForOffset(offset)}deg)`,
+    zIndex: 10 - Math.round(abs),
+    opacity,
+    pointerEvents: opacity === 0 ? ('none' as const) : ('auto' as const),
   }
 }
 
-function move(delta: number) {
-  const next = focusIndex.value + delta
-  if (next >= 0 && next < props.albums.length) focusIndex.value = next
+// --- Glide loop ------------------------------------------------------
+let rafId: number | null = null
+let lastFrameT = 0
+
+function startGlide() {
+  if (rafId !== null) return
+  lastFrameT = performance.now()
+  const frame = (now: number) => {
+    const dt = Math.min(50, now - lastFrameT)
+    lastFrameT = now
+    position.value = approach(position.value, target.value, dt)
+    if (position.value !== target.value) {
+      rafId = requestAnimationFrame(frame)
+    } else {
+      rafId = null
+    }
+  }
+  rafId = requestAnimationFrame(frame)
 }
 
-let wheelLock = 0
+function stopGlide() {
+  if (rafId !== null) cancelAnimationFrame(rafId)
+  rafId = null
+}
+
+function glideTo(value: number) {
+  target.value = clampPosition(value, props.albums.length)
+  startGlide()
+}
+
+// --- Wheel: accumulate into the target; snap once input settles -----
+let snapTimer: ReturnType<typeof setTimeout> | null = null
+
 function onWheel(event: WheelEvent) {
-  const now = Date.now()
-  if (now - wheelLock < 140) return
   const delta = Math.abs(event.deltaY) > Math.abs(event.deltaX) ? event.deltaY : event.deltaX
   if (delta === 0) return
-  wheelLock = now
-  move(delta > 0 ? 1 : -1)
+  target.value = wheelToTarget(target.value, delta, event.deltaMode, props.albums.length)
+  startGlide()
+  if (snapTimer) clearTimeout(snapTimer)
+  snapTimer = setTimeout(() => glideTo(Math.round(target.value)), 130)
 }
 
-function onKeydown(event: KeyboardEvent) {
-  // Do not steal arrows/Enter while the user types in the search box.
-  const target = event.target as HTMLElement | null
-  if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return
-  if (event.key === 'ArrowRight') move(1)
-  else if (event.key === 'ArrowLeft') move(-1)
-  else if (event.key === 'Enter' && focused.value) emit('select', focused.value)
-}
-
-onMounted(() => window.addEventListener('keydown', onKeydown))
-onUnmounted(() => window.removeEventListener('keydown', onKeydown))
-
-let dragStartX: number | null = null
+// --- Drag: the flow follows the finger; release flicks with momentum -
+let drag: {
+  startX: number
+  startPos: number
+  lastPos: number
+  lastT: number
+  velocity: number
+  moved: boolean
+} | null = null
 let dragMoved = false
+
 function onPointerDown(event: PointerEvent) {
-  dragStartX = event.clientX
+  stopGlide()
+  if (snapTimer) clearTimeout(snapTimer)
+  drag = {
+    startX: event.clientX,
+    startPos: position.value,
+    lastPos: position.value,
+    lastT: performance.now(),
+    velocity: 0,
+    moved: false,
+  }
   dragMoved = false
 }
+
 function onPointerMove(event: PointerEvent) {
-  if (dragStartX === null) return
-  const dx = event.clientX - dragStartX
-  if (Math.abs(dx) > 60) {
-    move(dx < 0 ? 1 : -1)
-    dragStartX = event.clientX
-    dragMoved = true
+  if (!drag) return
+  const dx = event.clientX - drag.startX
+  if (Math.abs(dx) > 4) drag.moved = true
+  const next = clampPosition(drag.startPos - dx / DRAG_PX_PER_ALBUM, props.albums.length)
+  const now = performance.now()
+  const dt = now - drag.lastT
+  if (dt > 0) {
+    drag.velocity = drag.velocity * 0.6 + ((next - drag.lastPos) / dt) * 0.4
+    drag.lastPos = next
+    drag.lastT = now
   }
-}
-function onPointerUp() {
-  dragStartX = null
+  position.value = next
+  target.value = next
 }
 
-function onItemClick(item: { album: Album; offset: number }) {
+function onPointerUp() {
+  if (!drag) return
+  const wasDrag = drag.moved
+  dragMoved = wasDrag
+  if (wasDrag) {
+    glideTo(momentumTarget(position.value, drag.velocity, props.albums.length))
+  } else {
+    glideTo(Math.round(position.value))
+  }
+  drag = null
+}
+
+function onItemClick(item: { album: Album; index: number; offset: number }) {
   if (dragMoved) {
     dragMoved = false
     return
   }
-  if (item.offset === 0) emit('select', item.album)
-  else focusIndex.value += item.offset
+  if (Math.abs(item.offset) < 0.5) emit('select', item.album)
+  else glideTo(item.index)
 }
+
+// --- Keys -------------------------------------------------------------
+function onKeydown(event: KeyboardEvent) {
+  // Do not steal arrows/Enter while the user types in the search box.
+  const target = event.target as HTMLElement | null
+  if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return
+  if (event.key === 'ArrowRight') glideTo(focusIndex.value + 1)
+  else if (event.key === 'ArrowLeft') glideTo(focusIndex.value - 1)
+  else if (event.key === 'Enter' && focused.value) emit('select', focused.value)
+}
+
+onMounted(() => window.addEventListener('keydown', onKeydown))
+onUnmounted(() => {
+  window.removeEventListener('keydown', onKeydown)
+  stopGlide()
+  if (snapTimer) clearTimeout(snapTimer)
+})
 </script>
 
 <style scoped>
@@ -187,7 +270,7 @@ function onItemClick(item: { album: Album; offset: number }) {
   position: absolute;
   width: min(330px, 56vw);
   height: min(330px, 56vw);
-  transition: transform 0.45s cubic-bezier(0.22, 0.9, 0.3, 1), opacity 0.45s ease;
+  /* No CSS transition: the rAF glide drives the transform per frame. */
   cursor: pointer;
 }
 .coverflow-item img {
