@@ -42,6 +42,14 @@
       <p v-if="siteStore.config.neteaseEnabled" class="text-sm footer-item"><router-link to="/netease" class="github-link">网易云</router-link></p>
     </div>
   </div>
+
+  <!-- Session-level audio elements: rendered here, outside the
+       routed views, so route changes never detach them from the
+       document (a detached media element gets paused by the
+       browser — see utils/audioElements). AlbumPlayer borrows
+       them through the shared refs and wires its own handlers. -->
+  <audio :ref="setAudioEl" preload="metadata" hidden></audio>
+  <audio :ref="setScratchEl" :src="scratchSound" preload="auto" hidden></audio>
 </template>
 
 <script setup lang="ts">
@@ -53,6 +61,11 @@ const route = useRoute();
 const isAdmin = computed(() => route.path.startsWith('/admin'));
 import { useSiteStore } from './store/siteStore';
 import TransitionOverlay from './components/TransitionOverlay.vue';
+import { audioRef, scratchSoundRef } from './utils/audioElements';
+import scratchSound from './assets/scratch.m4a';
+
+const setAudioEl = (el: unknown) => { audioRef.value = (el as HTMLAudioElement) ?? null; };
+const setScratchEl = (el: unknown) => { scratchSoundRef.value = (el as HTMLAudioElement) ?? null; };
 
 const siteStore = useSiteStore();
 
