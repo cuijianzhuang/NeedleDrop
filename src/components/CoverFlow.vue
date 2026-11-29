@@ -235,15 +235,16 @@ onUnmounted(() => {
 .coverflow-bg {
   position: absolute;
   inset: -40px;
-  background-size: auto 96%;
+  background-size: auto 108%;
   background-repeat: no-repeat;
-  background-position: right -6% center;
-  /* Reference backdrop: a big near-grayscale silhouette of the focused
-     cover on the right side, not a full-bleed colour wash. */
-  filter: blur(46px) grayscale(0.95) brightness(0.78);
+  background-position: right -10% center;
+  /* Reference backdrop: a big, dim, near-grayscale silhouette of the
+     focused cover overflowing the right edge — darker and softer
+     than a full-bleed colour wash. */
+  filter: blur(42px) grayscale(1) brightness(0.62);
   transition: background-image 0.4s ease;
-  -webkit-mask-image: linear-gradient(to right, transparent 42%, rgba(0, 0, 0, 0.95) 76%);
-  mask-image: linear-gradient(to right, transparent 42%, rgba(0, 0, 0, 0.95) 76%);
+  -webkit-mask-image: linear-gradient(to right, transparent 44%, rgba(0, 0, 0, 0.95) 80%);
+  mask-image: linear-gradient(to right, transparent 44%, rgba(0, 0, 0, 0.95) 80%);
 }
 /* The reflection floor fades into pure black towards the bottom. */
 .coverflow::after {
@@ -268,8 +269,10 @@ onUnmounted(() => {
 }
 .coverflow-item {
   position: absolute;
-  width: min(330px, 56vw);
-  height: min(330px, 56vw);
+  /* The reference's covers scale with the viewport (~35% of height);
+     a fixed 330px cap left them small and lost on large screens. */
+  width: min(400px, 37vh, 86vw);
+  height: min(400px, 37vh, 86vw);
   /* No CSS transition: the rAF glide drives the transform per frame. */
   cursor: pointer;
 }
@@ -278,10 +281,11 @@ onUnmounted(() => {
   height: 100%;
   object-fit: cover;
   display: block;
+  border-radius: 6px;
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.65);
 }
 .coverflow-item .coverflow-reflection {
-  height: 58%;
+  height: 45%;
   object-fit: cover;
   object-position: top;
   transform: scaleY(-1);
@@ -295,7 +299,7 @@ onUnmounted(() => {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: 5.5%;
+  bottom: 12.5%;
   z-index: 10;
   text-align: center;
   color: #fff;
