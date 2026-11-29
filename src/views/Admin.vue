@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // Admin console (ADMIN.md A3): setup / login, then three tabs —
 // library (albums + tracks in D1), site config, publish & rollback.
-// Everything talks to the needledrop-api Worker; the public site never
-// depends on any of this.
+// Auth is password-only (the owner dropped the TOTP second factor);
+// the Worker keeps a per-IP login rate limit.
 import { computed, onMounted, ref } from 'vue'
 import { adminApi, type AuditEntry, type Draft, type DraftAlbum, type PublishVersion } from '../services/adminApi'
 import { getSiteConfig, resolveMediaUrl } from '../config/site'
@@ -18,10 +18,7 @@ const notice = ref('')
 // setup / login forms
 const setupToken = ref('')
 const newPassword = ref('')
-const totpSecret = ref('')
-const otpauthUrl = ref('')
 const password = ref('')
-const totp = ref('')
 
 // draft state
 const draft = ref<Draft | null>(null)
@@ -43,8 +40,8 @@ const CONFIG_FIELDS: { key: string; label: string; hint?: string }[] = [
   { key: 'authorUrl', label: '作者链接' },
   { key: 'baseUrl', label: '站点地址' },
   { key: 'mediaBaseUrl', label: '媒体基址', hint: '封面与音频的根地址，如 /records 或 R2 公开域名' },
-  { key: 'playerSkin', label: '播放器皮肤', hint: 'vinyl 或 ipod' },
-  { key: 'wheelColor', label: 'iPod 滚轮色', hint: '如 #e52d27，留空为石墨灰' },
+  { key: 'playerSkin', label: '播放器皮肤', hint: 'vinyl 或 ipod（手机端始终 iPod）' },
+  { key: 'wheelColor', label: 'iPod 滚轮色', hint: '如 #e52d27' },
   { key: 'statsApiUrl', label: '统计接口地址' },
   { key: 'umamiSrc', label: 'Umami 脚本地址' },
   { key: 'umamiWebsiteId', label: 'Umami 站点 ID' },
@@ -54,7 +51,8 @@ const CONFIG_FIELDS: { key: string; label: string; hint?: string }[] = [
 function coverPreview(album: DraftAlbum): string {
   if (!album.cover_key) return ''
   if (/^(https?:)?\/\//i.test(album.cover_key) || album.cover_key.startsWith('/')) return album.cover_key
-  return resolveMediaUrl(`\${R2_PUBLIC_URL}/${album.folder}/${album.cover_key}`, getSiteConfig().mediaBaseUrl)
+  // cover_key stores the full path relative to the media root.
+  return resolveMediaUrl(`\${R2_PUBLIC_URL}/${album.cover_key}`, getSiteConfig().mediaBaseUrl)
 }
 
 async function run<T>(fn: () => Promise<T>, okMessage = ''): Promise<T | null> {
@@ -101,15 +99,13 @@ async function loadAll() {
 async function doSetup() {
   const result = await run(() => adminApi.setup(setupToken.value.trim(), newPassword.value))
   if (result) {
-    totpSecret.value = result.totpSecret
-    otpauthUrl.value = result.otpauthUrl
-    notice.value = '密码已设置。先把下面的 TOTP 密钥存入验证器 App，再去登录。'
+    notice.value = '密码已设置，请登录。'
     phase.value = 'login'
   }
 }
 
 async function doLogin() {
-  const result = await run(() => adminApi.login(password.value, totp.value.trim()))
+  const result = await run(() => adminApi.login(password.value))
   if (result) {
     phase.value = 'ready'
     await loadAll()
@@ -220,50 +216,60 @@ onMounted(() => {
 
 <template>
   <div class="admin">
-    <header class="admin-head">
-      <h2>NeedleDrop 后台</h2>
-      <button v-if="phase === 'ready'" class="ghost" @click="doLogout">退出登录</button>
-    </header>
+    <!-- Auth screens: centered brand card -->
+    <div v-if="phase === 'setup' || phase === 'login' || phase === 'loading' || phase === 'unconfigured'" class="auth-wrap">
+      <div class="auth-brand">
+        <div class="auth-disc" aria-hidden="true"><span></span></div>
+        <h1>NeedleDrop</h1>
+        <p>后台管理</p>
+      </div>
 
-    <p v-if="error" class="admin-error">{{ error }}</p>
-    <p v-if="notice" class="admin-notice">{{ notice }}</p>
+      <p v-if="error" class="banner error">{{ error }}</p>
+      <p v-if="notice" class="banner notice">{{ notice }}</p>
 
-    <div v-if="phase === 'loading'" class="admin-card">加载中…</div>
+      <div v-if="phase === 'loading'" class="auth-card auth-loading">加载中…</div>
 
-    <div v-else-if="phase === 'unconfigured'" class="admin-card">
-      <p>后台接口不可达：本站部署可能未包含 functions/（Pages Functions），或接口暂时异常。</p>
+      <div v-else-if="phase === 'unconfigured'" class="auth-card">
+        <p class="auth-text">后台接口不可达，请稍后再试；如果持续出现，检查 Worker 部署是否包含 /api。</p>
+      </div>
+
+      <form v-else-if="phase === 'setup'" class="auth-card" @submit.prevent="doSetup">
+        <h3>首次初始化</h3>
+        <p class="auth-text">设置管理员密码后即可登录后台。</p>
+        <label>初始化令牌<input v-model="setupToken" autocomplete="off" required placeholder="部署时设置的 ADMIN_SETUP_TOKEN" /></label>
+        <label>管理员密码<input v-model="newPassword" type="password" autocomplete="new-password" required minlength="10" placeholder="至少 10 位" /></label>
+        <button type="submit" class="primary auth-submit" :disabled="busy">设置密码</button>
+      </form>
+
+      <form v-else-if="phase === 'login'" class="auth-card" @submit.prevent="doLogin">
+        <h3>管理员登录</h3>
+        <label>密码<input v-model="password" type="password" autocomplete="current-password" required placeholder="管理员密码" /></label>
+        <button type="submit" class="primary auth-submit" :disabled="busy">登录</button>
+      </form>
     </div>
 
-    <form v-else-if="phase === 'setup'" class="admin-card" @submit.prevent="doSetup">
-      <h3>首次初始化</h3>
-      <label>初始化令牌<input v-model="setupToken" autocomplete="off" required /></label>
-      <label>管理员密码（至少 10 位）<input v-model="newPassword" type="password" autocomplete="new-password" required minlength="10" /></label>
-      <button type="submit" :disabled="busy">设置密码并生成 TOTP</button>
-    </form>
-
-    <form v-else-if="phase === 'login'" class="admin-card" @submit.prevent="doLogin">
-      <h3>管理员登录</h3>
-      <div v-if="totpSecret" class="admin-totp">
-        <p>TOTP 密钥（只显示这一次，存入验证器 App）：</p>
-        <code>{{ totpSecret }}</code>
-        <p class="hint">{{ otpauthUrl }}</p>
-      </div>
-      <label>密码<input v-model="password" type="password" autocomplete="current-password" required /></label>
-      <label>验证码（TOTP 6 位）<input v-model="totp" inputmode="numeric" autocomplete="one-time-code" required pattern="[0-9]{6}" /></label>
-      <button type="submit" :disabled="busy">登录</button>
-    </form>
-
+    <!-- Console -->
     <template v-else-if="phase === 'ready' && draft">
-      <nav class="admin-tabs">
-        <button :class="{ active: tab === 'library' }" @click="tab = 'library'">音乐列表</button>
-        <button :class="{ active: tab === 'config' }" @click="tab = 'config'">站点配置</button>
-        <button :class="{ active: tab === 'publish' }" @click="tab = 'publish'">发布</button>
-      </nav>
+      <header class="admin-head">
+        <div class="brand">
+          <div class="brand-disc" aria-hidden="true"><span></span></div>
+          <h2>NeedleDrop <span>后台</span></h2>
+        </div>
+        <nav class="admin-tabs">
+          <button :class="{ active: tab === 'library' }" @click="tab = 'library'">音乐列表</button>
+          <button :class="{ active: tab === 'config' }" @click="tab = 'config'">站点配置</button>
+          <button :class="{ active: tab === 'publish' }" @click="tab = 'publish'">发布</button>
+        </nav>
+        <button class="ghost" @click="doLogout">退出登录</button>
+      </header>
+
+      <p v-if="error" class="banner error">{{ error }}</p>
+      <p v-if="notice" class="banner notice">{{ notice }}</p>
 
       <!-- Library tab -->
       <div v-if="tab === 'library'" class="admin-library">
-        <aside class="admin-albums">
-          <button class="primary" @click="newAlbum">+ 新建专辑</button>
+        <aside class="admin-albums card">
+          <button class="primary block" @click="newAlbum">+ 新建专辑</button>
           <button
             v-for="album in draft.albums"
             :key="album.id"
@@ -272,11 +278,19 @@ onMounted(() => {
             @click="selectedId = album.id"
           >
             <img v-if="coverPreview(album)" :src="coverPreview(album)" alt="" />
-            <span>{{ album.artist }} · {{ album.title }}<small>{{ album.tracks.length }} 首</small></span>
+            <span class="album-meta">{{ album.artist }} · {{ album.title }}<small>{{ album.tracks.length }} 首</small></span>
           </button>
+          <p v-if="!draft.albums.length" class="hint pad">暂无专辑，点上面新建。</p>
         </aside>
 
-        <section v-if="selected" class="admin-editor">
+        <section v-if="selected" class="admin-editor card">
+          <div class="editor-head">
+            <img v-if="coverPreview(selected)" :src="coverPreview(selected)" alt="" class="editor-cover" />
+            <div>
+              <h3>{{ selected.title || '未命名专辑' }}</h3>
+              <p class="hint">{{ selected.artist }}<span v-if="selected.year"> · {{ selected.year }}</span> · {{ selected.tracks.length }} 首</p>
+            </div>
+          </div>
           <div class="admin-fields">
             <label>艺人<input v-model="selected.artist" /></label>
             <label>标题<input v-model="selected.title" /></label>
@@ -284,7 +298,7 @@ onMounted(() => {
             <label>流派<input v-model="selected.genre" /></label>
             <label>文件夹<input v-model="selected.folder" /></label>
             <label>排序<input v-model.number="selected.sort" type="number" /></label>
-            <label class="wide">封面（文件名或 URL）
+            <label class="wide">封面（相对媒体路径或 URL）
               <span class="row">
                 <input v-model="selected.cover_key" />
                 <label class="upload">上传<input type="file" accept="image/*" hidden @change="onCoverUpload" /></label>
@@ -294,10 +308,10 @@ onMounted(() => {
 
           <h4>曲目</h4>
           <table class="admin-tracks">
-            <thead><tr><th>#</th><th>标题</th><th>文件（名或 URL）</th><th></th></tr></thead>
+            <thead><tr><th class="num">#</th><th>标题</th><th>文件（相对路径或 URL）</th><th></th></tr></thead>
             <tbody>
               <tr v-for="(track, index) in selected.tracks" :key="track.id">
-                <td>{{ index + 1 }}</td>
+                <td class="num">{{ index + 1 }}</td>
                 <td><input v-model="track.title" /></td>
                 <td>
                   <span class="row">
@@ -306,24 +320,26 @@ onMounted(() => {
                   </span>
                 </td>
                 <td class="track-actions">
-                  <button class="ghost" @click="moveTrack(index, -1)">↑</button>
-                  <button class="ghost" @click="moveTrack(index, 1)">↓</button>
-                  <button class="ghost danger" @click="selected.tracks.splice(index, 1)">删</button>
+                  <button class="ghost" title="上移" @click="moveTrack(index, -1)">↑</button>
+                  <button class="ghost" title="下移" @click="moveTrack(index, 1)">↓</button>
+                  <button class="ghost danger" title="删除" @click="selected.tracks.splice(index, 1)">✕</button>
                 </td>
               </tr>
+              <tr v-if="!selected.tracks.length"><td colspan="4" class="hint">暂无曲目，点下面「+ 加曲目」。</td></tr>
             </tbody>
           </table>
           <div class="admin-actions">
             <button @click="addTrack">+ 加曲目</button>
-            <button class="primary" :disabled="busy" @click="saveAlbum">保存专辑</button>
+            <span class="spacer"></span>
             <button class="danger-outline" @click="removeAlbum">删除专辑</button>
+            <button class="primary" :disabled="busy" @click="saveAlbum">保存专辑</button>
           </div>
           <p class="hint">保存只写草稿；到「发布」页签发布后前台才更新。</p>
         </section>
       </div>
 
       <!-- Config tab -->
-      <div v-else-if="tab === 'config'" class="admin-card">
+      <div v-else-if="tab === 'config'" class="card">
         <div class="admin-fields">
           <label v-for="field in CONFIG_FIELDS" :key="field.key" class="wide">
             {{ field.label }}<span v-if="field.hint" class="hint">（{{ field.hint }}）</span>
@@ -332,12 +348,13 @@ onMounted(() => {
           </label>
         </div>
         <div class="admin-actions">
+          <span class="spacer"></span>
           <button class="primary" :disabled="busy" @click="saveConfig">保存配置</button>
         </div>
       </div>
 
       <!-- Publish tab -->
-      <div v-else-if="tab === 'publish'" class="admin-card">
+      <div v-else-if="tab === 'publish'" class="card">
         <div class="row">
           <input v-model="publishNote" placeholder="本次发布备注（可选）" class="grow" />
           <button class="primary" :disabled="busy" @click="doPublish">发布草稿</button>
@@ -346,12 +363,12 @@ onMounted(() => {
         <table class="admin-tracks">
           <tbody>
             <tr v-for="version in versions" :key="version.id">
-              <td>#{{ version.id }}</td>
+              <td class="num">#{{ version.id }}</td>
               <td>{{ version.created_at }}</td>
               <td>{{ version.note }}</td>
-              <td><button class="ghost" @click="doRollback(version)">回滚到此版</button></td>
+              <td class="row-end"><button class="ghost" @click="doRollback(version)">回滚到此版</button></td>
             </tr>
-            <tr v-if="!versions.length"><td>暂无发布记录</td></tr>
+            <tr v-if="!versions.length"><td class="hint">暂无发布记录</td></tr>
           </tbody>
         </table>
         <h4>审计日志（最近）</h4>
@@ -374,93 +391,179 @@ onMounted(() => {
   position: fixed;
   inset: 0;
   overflow-y: auto;
-  background: #0b0b0d;
-  color: #e8e8ea;
-  padding: 20px clamp(14px, 4vw, 44px) 60px;
+  background:
+    radial-gradient(1100px 500px at 50% -120px, rgba(229, 45, 39, 0.08), transparent 60%),
+    #0a0a0c;
+  color: #ececf0;
+  padding: 28px clamp(14px, 4vw, 44px) 70px;
   font-size: 14px;
   z-index: 30;
 }
+
+/* ---------- shared ---------- */
+.card {
+  background: #141417;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 16px;
+  padding: 22px;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+}
+.card h4 { font-size: 13px; font-weight: 700; letter-spacing: 0.04em; color: #c9c9d1; margin: 22px 0 10px; text-transform: uppercase; }
+label { display: block; margin-bottom: 13px; color: #a7a7b1; font-size: 13px; }
+input, textarea {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  background: #0d0d10;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-radius: 10px;
+  color: #f4f4f6;
+  padding: 9px 12px;
+  font: inherit;
+  box-sizing: border-box;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+input:focus, textarea:focus {
+  outline: none;
+  border-color: rgba(229, 45, 39, 0.65);
+  box-shadow: 0 0 0 3px rgba(229, 45, 39, 0.18);
+}
+button {
+  background: #232329;
+  color: #ececf0;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  padding: 8px 15px;
+  cursor: pointer;
+  font: inherit;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.05s ease;
+}
+button:hover { background: #2b2b33; }
+button:active { transform: translateY(1px); }
+button.primary { background: #d42a24; border-color: #d42a24; color: #fff; font-weight: 600; }
+button.primary:hover { background: #e52d27; }
+button.ghost { background: transparent; border-color: transparent; color: #9a9aa5; }
+button.ghost:hover { background: rgba(255, 255, 255, 0.06); color: #ececf0; }
+button.danger { color: #f87171; }
+button.danger-outline { color: #f87171; border-color: rgba(248, 113, 113, 0.35); background: transparent; }
+button:disabled { opacity: 0.5; cursor: default; }
+button.block { width: 100%; }
+.hint { color: #76767f; font-size: 12px; }
+.hint.pad { padding: 6px 2px; }
+.row { display: flex; gap: 8px; align-items: center; }
+.row .grow, .grow { flex: 1; }
+.row-end { text-align: right; }
+.spacer { flex: 1; }
+.banner {
+  max-width: 1120px;
+  margin: 0 auto 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+.banner.error { background: rgba(248, 113, 113, 0.12); border: 1px solid rgba(248, 113, 113, 0.35); color: #fca5a5; }
+.banner.notice { background: rgba(74, 222, 128, 0.1); border: 1px solid rgba(74, 222, 128, 0.3); color: #86efac; }
+
+/* ---------- auth ---------- */
+.auth-wrap { max-width: 400px; margin: 7vh auto 0; }
+.auth-brand { text-align: center; margin-bottom: 26px; }
+.auth-brand h1 {
+  font-family: 'Noto Serif SC', Georgia, serif;
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  margin-top: 16px;
+}
+.auth-brand p { color: #8b8b95; margin-top: 5px; font-size: 13px; letter-spacing: 0.3em; }
+.auth-disc {
+  width: 74px; height: 74px; margin: 0 auto;
+  border-radius: 50%;
+  background: repeating-radial-gradient(circle, #17171a 0 2px, #1f1f23 2px 4px);
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  display: flex; align-items: center; justify-content: center;
+  animation: auth-spin 7s linear infinite;
+}
+.auth-disc span { width: 26px; height: 26px; border-radius: 50%; background: #e52d27; box-shadow: inset 0 0 0 3px rgba(0, 0, 0, 0.25); }
+@keyframes auth-spin { to { transform: rotate(360deg); } }
+.auth-card {
+  background: #141417;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 18px;
+  padding: 26px 26px 22px;
+  box-shadow: 0 24px 50px rgba(0, 0, 0, 0.45);
+}
+.auth-card h3 { font-size: 17px; font-weight: 700; margin-bottom: 6px; }
+.auth-text { color: #9a9aa5; font-size: 13px; margin-bottom: 16px; line-height: 1.6; }
+.auth-card label { margin-bottom: 15px; }
+.auth-submit { width: 100%; padding: 11px; font-size: 15px; border-radius: 12px; margin-top: 2px; }
+.auth-loading { text-align: center; color: #9a9aa5; padding: 30px; }
+.auth-wrap .banner { margin-bottom: 12px; }
+
+/* ---------- console shell ---------- */
 .admin-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  max-width: 1100px;
-  margin: 0 auto 14px;
+  gap: 16px;
+  max-width: 1120px;
+  margin: 0 auto 18px;
+  flex-wrap: wrap;
 }
-.admin-head h2 { font-size: 20px; font-weight: 700; }
-.admin-card {
-  max-width: 1100px;
-  margin: 0 auto;
-  background: #16161a;
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  border-radius: 12px;
-  padding: 20px;
+.brand { display: flex; align-items: center; gap: 11px; }
+.brand-disc {
+  width: 34px; height: 34px; border-radius: 50%; flex: none;
+  background: repeating-radial-gradient(circle, #17171a 0 2px, #222228 2px 3px);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  display: flex; align-items: center; justify-content: center;
 }
-form.admin-card { max-width: 430px; margin-top: 8vh; }
-.admin-card h3 { font-size: 16px; font-weight: 700; margin-bottom: 14px; }
-.admin-card h4 { font-size: 14px; font-weight: 700; margin: 20px 0 8px; }
-label { display: block; margin-bottom: 12px; color: #b9b9c0; }
-input, textarea {
-  display: block;
-  width: 100%;
-  margin-top: 5px;
-  background: #0e0e11;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 8px;
-  color: #f2f2f4;
-  padding: 8px 10px;
-  font: inherit;
-}
-button {
-  background: #26262c;
-  color: #e8e8ea;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 8px;
-  padding: 8px 14px;
-  cursor: pointer;
-  font: inherit;
-}
-button.primary { background: #0e7490; border-color: #0e7490; color: #fff; }
-button.ghost { background: transparent; border-color: transparent; color: #9a9aa2; }
-button.danger { color: #f87171; }
-button.danger-outline { color: #f87171; border-color: rgba(248, 113, 113, 0.4); }
-button:disabled { opacity: 0.5; cursor: default; }
-.admin-error { max-width: 1100px; margin: 0 auto 10px; color: #f87171; }
-.admin-notice { max-width: 1100px; margin: 0 auto 10px; color: #4ade80; }
-.admin-totp { background: #0e0e11; border-radius: 8px; padding: 12px; margin-bottom: 14px; word-break: break-all; }
-.admin-totp code { font-size: 16px; color: #fbbf24; }
-.hint { color: #77777f; font-size: 12px; }
-.admin-tabs { max-width: 1100px; margin: 0 auto 14px; display: flex; gap: 8px; }
-.admin-tabs button.active { background: #0e7490; border-color: #0e7490; color: #fff; }
-.admin-library { max-width: 1100px; margin: 0 auto; display: flex; gap: 16px; align-items: flex-start; }
-.admin-albums { width: 250px; flex: none; display: flex; flex-direction: column; gap: 6px; }
+.brand-disc span { width: 12px; height: 12px; border-radius: 50%; background: #e52d27; }
+.admin-head h2 { font-family: 'Noto Serif SC', Georgia, serif; font-size: 20px; font-weight: 700; letter-spacing: 0.04em; }
+.admin-head h2 span { font-family: inherit; font-size: 13px; color: #8b8b95; letter-spacing: 0.2em; margin-left: 4px; }
+.admin-tabs { display: flex; gap: 4px; background: #141417; border: 1px solid rgba(255, 255, 255, 0.08); padding: 4px; border-radius: 999px; }
+.admin-tabs button { border: none; background: transparent; border-radius: 999px; padding: 7px 18px; color: #9a9aa5; }
+.admin-tabs button:hover { background: rgba(255, 255, 255, 0.05); color: #ececf0; }
+.admin-tabs button.active { background: #d42a24; color: #fff; font-weight: 600; }
+
+/* ---------- library ---------- */
+.admin-library { max-width: 1120px; margin: 0 auto; display: flex; gap: 16px; align-items: flex-start; }
+.admin-albums { width: 262px; flex: none; display: flex; flex-direction: column; gap: 7px; padding: 14px; }
 .admin-album-item {
-  display: flex; gap: 10px; align-items: center; text-align: left;
-  background: #16161a; padding: 8px;
+  display: flex; gap: 11px; align-items: center; text-align: left;
+  background: transparent; border: 1px solid transparent; padding: 8px; border-radius: 12px;
 }
-.admin-album-item.active { border-color: #0e7490; background: #1b2a30; }
-.admin-album-item img { width: 38px; height: 38px; object-fit: cover; border-radius: 5px; flex: none; }
-.admin-album-item small { display: block; color: #77777f; }
-.admin-editor { flex: 1; background: #16161a; border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 12px; padding: 20px; min-width: 0; }
+.admin-album-item:hover { background: rgba(255, 255, 255, 0.045); }
+.admin-album-item.active { border-color: rgba(229, 45, 39, 0.5); background: rgba(229, 45, 39, 0.09); }
+.admin-album-item img { width: 42px; height: 42px; object-fit: cover; border-radius: 8px; flex: none; box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4); }
+.album-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.admin-album-item small { display: block; color: #76767f; margin-top: 2px; }
+.admin-editor { flex: 1; min-width: 0; }
+.editor-head { display: flex; gap: 14px; align-items: center; margin-bottom: 18px; }
+.editor-cover { width: 56px; height: 56px; object-fit: cover; border-radius: 10px; box-shadow: 0 8px 18px rgba(0, 0, 0, 0.45); }
+.editor-head h3 { font-size: 17px; font-weight: 700; }
 .admin-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
 .admin-fields .wide { grid-column: 1 / -1; }
-.row { display: flex; gap: 8px; align-items: center; }
-.row .grow, .grow { flex: 1; }
 label.upload {
-  flex: none; margin: 5px 0 0; background: #26262c; border: 1px solid rgba(255,255,255,0.12);
-  border-radius: 8px; padding: 8px 12px; cursor: pointer; color: #e8e8ea;
+  flex: none; margin: 6px 0 0; background: #232329; border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px; padding: 9px 13px; cursor: pointer; color: #ececf0; font-size: 13px;
 }
+label.upload:hover { background: #2b2b33; }
 /* The file input lives inside its label button; the generic input rule
    above would otherwise un-hide it and render the native control. */
 .admin input[type='file'] { display: none; }
 .admin-tracks { width: 100%; border-collapse: collapse; }
-.admin-tracks td, .admin-tracks th { padding: 5px 6px; border-bottom: 1px solid rgba(255,255,255,0.06); text-align: left; vertical-align: middle; }
+.admin-tracks td, .admin-tracks th { padding: 6px; border-bottom: 1px solid rgba(255, 255, 255, 0.055); text-align: left; vertical-align: middle; }
+.admin-tracks th { color: #8b8b95; font-size: 12px; font-weight: 600; }
+.admin-tracks tbody tr:hover { background: rgba(255, 255, 255, 0.025); }
 .admin-tracks input { margin-top: 0; }
-.track-actions { white-space: nowrap; width: 130px; }
-.admin-actions { display: flex; gap: 8px; margin-top: 16px; }
+.admin-tracks .num { color: #76767f; width: 34px; }
+.track-actions { white-space: nowrap; width: 118px; text-align: right; }
+.admin-actions { display: flex; gap: 8px; margin-top: 18px; align-items: center; }
+.admin > .card { max-width: 1120px; margin: 0 auto; box-sizing: border-box; }
+
 @media (max-width: 760px) {
   .admin-library { flex-direction: column; }
-  .admin-albums { width: 100%; }
+  .admin-albums { width: 100%; box-sizing: border-box; }
   .admin-fields { grid-template-columns: 1fr; }
+  .admin-head { justify-content: center; }
 }
 </style>
