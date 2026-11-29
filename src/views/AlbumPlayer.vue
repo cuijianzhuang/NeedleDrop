@@ -1,8 +1,8 @@
 <script setup lang="ts">
 console.log('--- AlbumPlayer.vue script setup started ---'); // Add log at the very top
 
-import { ref, computed, watch, watchEffect, onMounted, onUnmounted } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { ref, computed, watch, watchEffect, nextTick, onActivated, onMounted, onUnmounted } from 'vue';
+import { useRoute, useRouter , onBeforeRouteLeave } from 'vue-router';
 import { useLibraryStore } from '@/store/libraryStore';
 import { usePlayerStore, readLastPlayed } from '@/store/playerStore'; // Import the player store
 import { useSiteStore } from '@/store/siteStore';
@@ -113,6 +113,68 @@ const toneArmRotation = computed(() => {
   return startAngle + (totalProgress * totalRotationAngle);
 });
 
+// --- Page-transition choreography (reference timings) -------------
+// Entrance: the cover slides in from +200px while settling into
+// its -5deg pose and the record slides out of the sleeve (.6s
+// ease-in-out keyframes below); the tone arm swings in last via
+// armExtra riding the arm's own .5s transform transition (parked
+// offset -15deg, released after a .3s delay). When the browse
+// Cover Flow flew the cover here (pageTransition), the entrance
+// is skipped instead: we register our cover's unrotated box with
+// the overlay and stay hidden until it lands.
+const coverImgRef = ref<HTMLImageElement | null>(null);
+const enterAnim = ref(false);
+const leavingAnim = ref(false);
+const armExtra = ref(0);
+const flightActive = computed(() => pageTransition.phase === 'to-player');
+let lastEnterAt = 0;
+
+function playEnterAnimation() {
+  if (isIpodSkin.value) return;
+  const now = Date.now();
+  if (now - lastEnterAt < 150) return; // onMounted + onActivated both fire
+  lastEnterAt = now;
+  if (pageTransition.phase === 'to-player') {
+    nextTick(() => {
+      const el = coverImgRef.value;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      registerPlayerCoverRect({
+        left: r.left + r.width / 2 - el.offsetWidth / 2,
+        top: r.top + r.height / 2 - el.offsetHeight / 2,
+        width: el.offsetWidth,
+        height: el.offsetHeight,
+      });
+    });
+    return;
+  }
+  enterAnim.value = false;
+  armExtra.value = -15;
+  requestAnimationFrame(() => {
+    enterAnim.value = true;
+    setTimeout(() => { armExtra.value = 0; }, 300);
+    setTimeout(() => { enterAnim.value = false; }, 800);
+  });
+}
+onMounted(playEnterAnimation);
+onActivated(playEnterAnimation);
+
+// Leaving back to the browse plays the reverse choreography
+// (cover out, record back into the sleeve, arm swings away)
+// before the route actually changes.
+onBeforeRouteLeave((to) => {
+  if (pageTransition.phase === 'to-player') endTransition();
+  if (isIpodSkin.value || leavingAnim.value || to.path !== '/') return true;
+  leavingAnim.value = true;
+  armExtra.value = -15;
+  return new Promise<boolean>((resolve) => {
+    setTimeout(() => {
+      leavingAnim.value = false;
+      resolve(true);
+    }, 400);
+  });
+});
+
 // Ref for the actual HTML audio element
 const audioRef = ref<HTMLAudioElement | null>(null);
 
@@ -122,6 +184,7 @@ const scratchSoundRef = ref<HTMLAudioElement | null>(null);
 // Import the needle scratch sound effect file
 import scratchSound from '@/assets/scratch.m4a';
 import { neteaseApi } from '../services/neteaseService';
+import { pageTransition, registerPlayerCoverRect, endTransition } from '../utils/pageTransition';
 import { activeLyricIndex, parseLyrics, type LyricLine } from '../utils/lyrics';
 
 // --- Lyrics (NetEase tracks) ---
@@ -696,7 +759,7 @@ onUnmounted(() => {
     </div>
     
     <!-- Content area - inside the body container -->
-    <div v-else class="player-content" style="overflow: visible;">
+    <div v-else class="player-content" :class="{ 'enter-anim': enterAnim, leaving: leavingAnim, 'skip-enter': flightActive }" style="overflow: visible;">
       <!-- Outer container: player-all -->
       <div class="player-all">
         <!-- Player view container: player-view -->
@@ -708,6 +771,7 @@ onUnmounted(() => {
                 :src="(localCurrentAlbum || currentAlbumFromStore)?.coverSrc" 
                 :alt="(localCurrentAlbum || currentAlbumFromStore)?.title" 
                 class="album-cover"
+                ref="coverImgRef"
               >
             </router-link>
           </div>
@@ -741,7 +805,7 @@ onUnmounted(() => {
               <div class="record-axis"></div>
             </div>
             <div class="tone-arm" 
-              :style="{ transform: `rotate(${toneArmRotation}deg)` }" 
+              :style="{ transform: `rotate(${toneArmRotation + armExtra}deg)` }" 
               @click.stop="handlePlayButtonClick"
               title="Click to Play/Pause">
               <img src="@/assets/Tone Arm.svg" alt="Tone Arm" class="tone-arm-svg" />
@@ -951,6 +1015,33 @@ onUnmounted(() => {
   transition: all 0.2s ease; /* Add transition effect, extend duration for smoother animation */
   opacity: 0.9; /* Slightly reduce opacity to enhance depth */
 }
+
+/* Entrance/exit choreography, ported from the reference player
+   (coverSlideIn/coverRotateIn, slideOutOfSleeve and their Out
+   twins, .6s ease-in-out; exits run .4s). */
+.enter-anim .cover { animation: nd-cover-enter 0.6s ease-in-out; }
+.enter-anim .player-record { animation: nd-sleeve-out 0.6s ease-in-out; }
+@keyframes nd-cover-enter {
+  from { transform: translateX(200px) rotate(5deg); }
+  to { transform: translateX(0) rotate(0deg); }
+}
+@keyframes nd-sleeve-out {
+  from { transform: translate(-140px, -10px); }
+  to { transform: translate(0, 0); }
+}
+.leaving .cover { animation: nd-cover-exit 0.4s ease-in-out forwards; }
+.leaving .player-record { animation: nd-sleeve-in 0.4s ease-in-out forwards; }
+@keyframes nd-cover-exit {
+  from { transform: translateX(0) rotate(0deg); }
+  to { transform: translateX(200px) rotate(5deg); }
+}
+@keyframes nd-sleeve-in {
+  from { transform: translate(0, 0); }
+  to { transform: translate(-140px, -10px); }
+}
+/* While the browse cover is flying here, the real cover waits
+   invisible underneath the overlay. */
+.skip-enter .album-cover { visibility: hidden; }
 
 /* Album title removed */
 

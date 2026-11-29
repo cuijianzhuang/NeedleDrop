@@ -5,6 +5,8 @@
       <h1>{{ siteStore.title }}</h1>
     </div>
 
+    <TransitionOverlay />
+
     <!-- Content area - only this part changes with the route -->
     <div class="content-container">
       <router-view v-slot="{ Component }">
@@ -50,6 +52,7 @@ import { useRoute } from 'vue-router';
 const route = useRoute();
 const isAdmin = computed(() => route.path.startsWith('/admin'));
 import { useSiteStore } from './store/siteStore';
+import TransitionOverlay from './components/TransitionOverlay.vue';
 
 const siteStore = useSiteStore();
 

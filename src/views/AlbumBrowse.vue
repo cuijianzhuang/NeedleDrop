@@ -71,6 +71,7 @@ import { useLibraryStore } from '../store/libraryStore'
 import { usePlayerStore } from '../store/playerStore'
 import { groupAlbumsByArtist, searchAlbums, type SearchHit } from '../utils/libraryView'
 import type { Album } from '../services/musicService'
+import { startBrowseToPlayer } from '../utils/pageTransition'
 
 const VIEW_KEY = 'needledrop:browseView'
 
@@ -109,9 +110,16 @@ function trackHint(album: Album): string {
   return ''
 }
 
-function openAlbum(album: Album) {
+function openAlbum(
+  album: Album,
+  rect?: { left: number; top: number; width: number; height: number },
+) {
   const hit = hitByAlbumId.value.get(album.id)
   const track = hit?.matchedTrackIndex
+  // Desktop only: fly the clicked cover into the player (the
+  // reference's browseToPlayer hand-off). The player registers
+  // its cover rect with the overlay; mobile goes straight in.
+  if (rect && window.innerWidth > 768) startBrowseToPlayer(rect, album.coverSrc)
   router.push({
     path: `/album/${album.id}`,
     query: track !== null && track !== undefined ? { track: String(track + 1) } : {},
