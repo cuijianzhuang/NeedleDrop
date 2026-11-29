@@ -425,11 +425,13 @@ async function resolvePlayableSrc(src: string): Promise<string> {
     if (result?.cover) playerStore.setResolvedCover(src, result.cover)
     if (result?.url) {
       unavailableStreak = 0
+      playerStore.markCoverChecked(src)
       return result.url
     }
   } catch (error) {
     console.error('[AlbumPlayer] URL resolution failed:', error)
   }
+  playerStore.markCoverChecked(src)
   return ''
 }
 
