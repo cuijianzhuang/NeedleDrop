@@ -238,9 +238,11 @@ async function startQrLogin() {
   if (!data) return
   neQrImg.value = await QRCode.toDataURL(data.qrUrl, { width: 216, margin: 1 })
   neQrHint.value = '用网易云音乐 App 扫码登录（VIP 账号即享 VIP 播放）'
+  let session = data.session
   neQrTimer = setInterval(async () => {
-    const result = await adminApi.neteaseQrCheck(data.key).catch(() => null)
+    const result = await adminApi.neteaseQrCheck(data.key, session).catch(() => null)
     if (!result) return
+    if (result.session) session = result.session
     if (result.status === 802) {
       neQrHint.value = '已扫码，请在手机上确认登录'
     } else if (result.status === 803) {

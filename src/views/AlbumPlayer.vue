@@ -122,6 +122,45 @@ const scratchSoundRef = ref<HTMLAudioElement | null>(null);
 // Import the needle scratch sound effect file
 import scratchSound from '@/assets/scratch.m4a';
 import { neteaseApi } from '../services/neteaseService';
+import { activeLyricIndex, parseLyrics, type LyricLine } from '../utils/lyrics';
+
+// --- Lyrics (NetEase tracks) ---
+const lyricLines = ref<LyricLine[]>([]);
+const lyricsOpen = ref(false);
+const lyricCache = new Map<number, LyricLine[]>();
+watch(() => playerStore.currentSong, async (song) => {
+  const src = song?.src ?? '';
+  if (!src.startsWith('netease:')) {
+    lyricLines.value = [];
+    return;
+  }
+  const id = Number(src.slice('netease:'.length));
+  const cached = lyricCache.get(id);
+  if (cached) {
+    lyricLines.value = cached;
+    return;
+  }
+  try {
+    const data = await neteaseApi.lyric(id);
+    const lines = parseLyrics(data.lyric, data.tlyric);
+    lyricCache.set(id, lines);
+    if (playerStore.currentSong?.src === src) lyricLines.value = lines;
+  } catch {
+    if (playerStore.currentSong?.src === src) lyricLines.value = [];
+  }
+});
+const activeLine = computed(() => activeLyricIndex(lyricLines.value, playerStore.currentTime));
+const lyricsPanel = ref<HTMLElement | null>(null);
+watch(activeLine, () => {
+  if (!lyricsOpen.value) return;
+  requestAnimationFrame(() => {
+    lyricsPanel.value?.querySelector('.lyric-line.active')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  });
+});
+function seekToLine(line: LyricLine) {
+  if (audioRef.value) audioRef.value.currentTime = line.time;
+  playerStore.seek(line.time);
+}
 
 // NetEase tracks carry a `netease:<songId>` ref instead of a URL; the
 // playable URL is signed and short-lived, so resolve it at the moment
@@ -739,6 +778,26 @@ onUnmounted(() => {
     Your browser does not support the audio element.
   </audio>
   
+  <!-- Lyrics: toggle + synced panel (NetEase tracks only) -->
+  <button
+    v-if="lyricLines.length"
+    class="lyrics-toggle"
+    :class="{ active: lyricsOpen }"
+    @click="lyricsOpen = !lyricsOpen"
+  >歌词</button>
+  <aside v-if="lyricsOpen && lyricLines.length" ref="lyricsPanel" class="lyrics-panel">
+    <button
+      v-for="(line, index) in lyricLines"
+      :key="index"
+      class="lyric-line"
+      :class="{ active: index === activeLine }"
+      @click="seekToLine(line)"
+    >
+      <span>{{ line.text }}</span>
+      <small v-if="line.translation">{{ line.translation }}</small>
+    </button>
+  </aside>
+
   <!-- Needle scratch sound effect -->
   <audio ref="scratchSoundRef" :src="scratchSound" preload="auto">
     Your browser does not support the audio element.
@@ -1393,4 +1452,52 @@ onUnmounted(() => {
   }
 }
 
+.lyrics-toggle {
+  position: fixed;
+  right: 18px;
+  bottom: 64px;
+  z-index: 40;
+  background: rgba(20, 20, 24, 0.82);
+  color: #ececf0;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  padding: 8px 18px;
+  font-size: 14px;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+}
+.lyrics-toggle.active { background: #d42a24; border-color: #d42a24; }
+.lyrics-panel {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(380px, 92vw);
+  z-index: 39;
+  overflow-y: auto;
+  background: rgba(10, 10, 13, 0.9);
+  backdrop-filter: blur(14px);
+  padding: 90px 26px 120px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-sizing: border-box;
+}
+.lyric-line {
+  background: none;
+  border: none;
+  text-align: left;
+  cursor: pointer;
+  color: rgba(236, 236, 240, 0.45);
+  font-size: 16px;
+  line-height: 1.45;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transition: color 0.25s ease;
+}
+.lyric-line small { font-size: 13px; color: inherit; opacity: 0.75; }
+.lyric-line.active { color: #fff; font-weight: 600; }
+.lyric-line.active span { color: #ff5a52; }
 </style>

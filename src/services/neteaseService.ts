@@ -46,6 +46,7 @@ export const neteaseApi = {
     call<{ playlists: NeteaseCollectionItem[] }>(`/search?keywords=${encodeURIComponent(keywords)}&type=1000`),
   playlist: (id: number) => call<NeteaseCollection>(`/playlist?id=${id}`),
   album: (id: number) => call<NeteaseCollection>(`/album?id=${id}`),
+  lyric: (id: number) => call<{ lyric: string; tlyric: string }>(`/lyric?id=${id}`),
   songUrl: async (id: number): Promise<string | null> => {
     const data = await call<{ url: string | null }>(`/song-url?id=${id}`)
     return data.url

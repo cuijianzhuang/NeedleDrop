@@ -101,10 +101,10 @@ export const adminApi = {
       body: JSON.stringify({ versionId }),
     }),
   audit: () => call<{ entries: AuditEntry[] }>('/api/admin/audit'),
-  neteaseQrKey: () => call<{ key: string; qrUrl: string }>('/api/admin/netease/qr-key'),
-  neteaseQrCheck: (key: string) =>
-    call<{ status: number; account?: NeteaseAccount | null }>(
-      `/api/admin/netease/qr-check?key=${encodeURIComponent(key)}`,
+  neteaseQrKey: () => call<{ key: string; session: string; qrUrl: string }>('/api/admin/netease/qr-key'),
+  neteaseQrCheck: (key: string, session: string) =>
+    call<{ status: number; session?: string; account?: NeteaseAccount | null }>(
+      `/api/admin/netease/qr-check?key=${encodeURIComponent(key)}&session=${encodeURIComponent(session)}`,
     ),
   neteaseAccount: () => call<{ account: NeteaseAccount | null }>('/api/admin/netease/account'),
   neteaseLogout: () => call<{ ok: boolean }>('/api/admin/netease/logout', { method: 'POST' }),
