@@ -1,18 +1,7 @@
-# Cloudflare Pages configuration for NeedleDrop.
-# This is a static Vite site: Pages builds it and serves dist/.
-# The admin backend runs as Pages Functions (functions/) in the SAME
-# deployment, bound to D1 (draft data) and R2 (snapshots/uploads).
-# The visitor-stats Worker (server/) is deployed separately and is
-# intentionally NOT configured here.
+# Cloudflare configuration for NeedleDrop.
+# The site deploys as ONE Worker (static assets + API, see
+# api/wrangler.toml) — this file is kept only so older Pages tooling
+# does not misread the project; the Pages project itself is retired.
 name = "needledrop"
 compatibility_date = "2025-06-01"
 pages_build_output_dir = "dist"
-
-[[d1_databases]]
-binding = "DB"
-database_name = "needledrop"
-database_id = "0f9cc450-1dd1-4e41-8064-e1dfc4c999f8"
-
-[[r2_buckets]]
-binding = "MEDIA"
-bucket_name = "needledrop-data"

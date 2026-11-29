@@ -28,4 +28,4 @@ dist-ssr
 !.env.example
 
 # sitemap file
-sitemap.xml
+sitemap.xml.wrangler

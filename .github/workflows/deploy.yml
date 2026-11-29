@@ -1,4 +1,4 @@
-name: Deploy to Cloudflare Pages
+name: Deploy (Worker: frontend + API)
 
 on:
   push:
@@ -41,18 +41,12 @@ jobs:
         if: steps.secrets_check.outputs.configured == 'true'
         run: npm run build:full
 
-      # Pages Functions live in functions/ at the repo root, but
-      # `wrangler pages deploy dist` only uploads what is inside dist —
-      # copy the functions in so the merged frontend+backend deployment
-      # actually ships the API.
-      - name: Bundle Pages Functions into dist
-        if: steps.secrets_check.outputs.configured == 'true'
-        run: cp -r functions dist/functions
-
-      - name: Deploy to Cloudflare Pages
+      # One deployment only: the Worker serves the built frontend from
+      # static assets and the /api backend (api/wrangler.toml).
+      - name: Deploy the Worker (frontend + API)
         if: steps.secrets_check.outputs.configured == 'true'
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy dist --project-name=needledrop
+          command: deploy --config api/wrangler.toml
