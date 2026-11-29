@@ -1220,15 +1220,23 @@ onUnmounted(() => {
 .player-button {
   display: flex;
   flex-direction: row;
-  justify-content: space-between; /* Justify space between, align to container edges */
-  align-items: flex-end; /* Use flex-end instead of bottom, as bottom is not a valid align-items value */
-  width: 450px; /* Match the width of the player-record container */
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: flex-end;
+  /* Sized for the original three clusters (450px). The play-mode
+     pill and the volume control joined later — at a fixed 450px
+     the flex items shrank and their fixed-size frames overlapped.
+     The row now fits its content and wraps instead of crushing. */
+  width: max-content;
+  max-width: min(880px, 94vw);
+  gap: 8px 4px;
   padding: 10px; /* Add padding */
   margin-top: 30px;
   border-radius: 8px;
   position: relative; /* Provide a reference point for absolutely positioned inner elements */
   min-height: 60px; /* Ensure height is sufficient to contain the info container */
 }
+.player-button > * { flex: none; }
 
 /* Skeuomorphic play/pause button */
 .play-button {
