@@ -308,22 +308,46 @@ export async function neteaseSongUrl(id: number, cookie = ''): Promise<string | 
 }
 
 export async function neteasePlaylist(id: number, cookie = ''): Promise<NeteaseCollection> {
+  // The legacy /playlist/detail variant embeds only the first
+  // ~10-20 tracks of a user playlist and reports a bogus
+  // trackCount. The v6 variant reports the true count and the
+  // FULL ordered trackIds; the songs themselves are then filled
+  // in with /song/detail batches (100 ids per call).
   const data = await plainGet<{
-    result?: {
+    playlist?: {
       name: string
       coverImgUrl?: string
       creator?: { nickname?: string }
       tracks?: RawSong[]
+      trackIds?: ({ id: number } | number)[]
     }
-  }>(`/playlist/detail?id=${id}`, cookie)
-  const result = data.result ?? { name: '' }
-  const songs = (result.tracks ?? []).map(normalizeSong)
+  }>(`/v6/playlist/detail?id=${id}&n=100000`, cookie)
+  const playlist = data.playlist ?? { name: '' }
+  const byId = new Map<number, RawSong>()
+  for (const raw of playlist.tracks ?? []) byId.set(raw.id, raw)
+  const listedIds = (playlist.trackIds ?? [])
+    .map((entry) => (typeof entry === 'number' ? entry : entry?.id))
+    .filter((songId): songId is number => typeof songId === 'number' && songId > 0)
+  const orderedIds = listedIds.length ? listedIds : [...byId.keys()]
+  const missing = orderedIds.filter((songId) => !byId.has(songId))
+  for (let i = 0; i < missing.length; i += 100) {
+    const batch = missing.slice(i, i + 100)
+    const detail = await plainGet<{ songs?: RawSong[] }>(
+      `/song/detail?ids=${encodeURIComponent(`[${batch.join(',')}]`)}`,
+      cookie,
+    )
+    for (const raw of detail.songs ?? []) byId.set(raw.id, raw)
+  }
+  const songs = orderedIds
+    .map((songId) => byId.get(songId))
+    .filter((raw): raw is RawSong => !!raw)
+    .map(normalizeSong)
   return {
     id,
     kind: 'playlist',
-    name: result.name,
-    artist: result.creator?.nickname ?? '',
-    cover: result.coverImgUrl ?? songs[0]?.cover ?? '',
+    name: playlist.name,
+    artist: playlist.creator?.nickname ?? '',
+    cover: playlist.coverImgUrl ?? songs[0]?.cover ?? '',
     year: '',
     trackCount: songs.length,
     songs,
