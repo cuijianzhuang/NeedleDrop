@@ -137,7 +137,7 @@
             />
             <img
               v-if="album"
-              :src="album.coverSrc"
+              :src="playerStore.currentCoverSrc || album.coverSrc"
               alt=""
               aria-hidden="true"
               class="ipod-cover-reflection"
