@@ -207,7 +207,13 @@ function onItemHover(item: { album: Album; index: number; offset: number }) {
   if (hoverTimer) clearTimeout(hoverTimer)
   if (Math.abs(item.offset) < 0.5) return
   const index = item.index
-  hoverTimer = setTimeout(() => glideTo(index), 120)
+  hoverTimer = setTimeout(() => {
+    // Anti-chain guard: if a glide is still in flight, covers are
+    // sweeping under a possibly stationary cursor — do not let the
+    // ones passing by hijack the destination.
+    if (Math.abs(target.value - position.value) > 0.02) return
+    glideTo(index)
+  }, 160)
 }
 
 function onItemHoverEnd() {
