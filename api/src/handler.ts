@@ -8,6 +8,17 @@ import {
   neteaseSearch,
   neteaseSongUrl,
 } from './netease'
+import {
+  isMetingServer,
+  metingDurationSeconds,
+  metingLyric,
+  metingProxyFetch,
+  metingSongUrl,
+  metingTracks,
+  MetingError,
+  type MetingConfig,
+  type MetingTrack,
+} from './meting'
 
 // NeedleDrop backend — part of the single Worker deployment (the
 // Worker also serves the frontend from static assets; see index.ts).
@@ -163,7 +174,7 @@ async function setConfigValue(env: Env, key: string, value: string): Promise<voi
 /** Public site config = site_config rows without the admin: prefix. */
 async function readPublicConfig(env: Env): Promise<Record<string, string>> {
   const { results } = await env.DB.prepare(
-    "SELECT key, value FROM site_config WHERE key NOT LIKE 'admin:%' AND key NOT LIKE 'netease:%'",
+    "SELECT key, value FROM site_config WHERE key NOT LIKE 'admin:%' AND key NOT LIKE 'netease:%' AND key NOT LIKE 'meting:%'",
   ).all<{ key: string; value: string }>()
   const config: Record<string, string> = {}
   for (const row of results) config[row.key] = row.value
@@ -173,13 +184,15 @@ async function readPublicConfig(env: Env): Promise<Record<string, string>> {
 // ---------------------------------------------------- snapshot build
 
 function isAbsoluteRef(ref: string): boolean {
-  // netease:<songId> refs also pass through: the player resolves them
-  // to a playable URL at play time via /api/netease/song-url.
+  // Source refs also pass through untouched: netease:<songId>
+  // resolves via the native adapter, and the Meting sources
+  // (tencent: / kugou: / qishui:) via /api/source/song-url —
+  // all at play time, since the URLs are signed and short-lived.
   return (
     /^(https?:)?\/\//i.test(ref) ||
     ref.startsWith('/') ||
     ref.startsWith('data:') ||
-    ref.startsWith('netease:')
+    /^(netease|tencent|kugou|qishui):/.test(ref)
   )
 }
 
@@ -510,6 +523,38 @@ async function handleAdmin(request: Request, env: Env, path: string): Promise<Re
     await audit(env, 'netease.logout')
     return json(request, { ok: true })
   }
+  if (path === '/api/admin/meting' && request.method === 'GET') {
+    return json(request, {
+      url: (await getConfigValue(env, 'metingApiUrl')) || '',
+      hasToken: !!((await getConfigValue(env, 'meting:token')) || '').trim(),
+    })
+  }
+  if (path === '/api/admin/meting' && request.method === 'POST') {
+    const body = (await request.json().catch(() => null)) as { url?: string; token?: string } | null
+    if (body && 'url' in body) await setConfigValue(env, 'metingApiUrl', (body.url || '').trim())
+    if (body && 'token' in body) await setConfigValue(env, 'meting:token', (body.token || '').trim())
+    await audit(env, 'meting.config')
+    return json(request, { ok: true })
+  }
+  if (path === '/api/admin/meting/test' && request.method === 'POST') {
+    const cfg = await getMetingConfig(env)
+    if (!cfg) return json(request, { error: '先填写 Meting-API 地址和 Token' }, 400)
+    const servers = []
+    for (const server of ['netease', 'tencent', 'qishui', 'kugou'] as const) {
+      try {
+        const tracks = await metingTracks(cfg, server, 'search', '周杰伦')
+        servers.push({ server, ok: true, count: tracks.length })
+      } catch (error) {
+        servers.push({
+          server,
+          ok: false,
+          code: error instanceof MetingError ? error.code : 'FAILED',
+          error: error instanceof Error ? error.message : 'failed',
+        })
+      }
+    }
+    return json(request, { servers })
+  }
   if (path === '/api/admin/draft' && request.method === 'GET') {
     return json(request, await readDraft(env))
   }
@@ -757,6 +802,126 @@ async function handleNetease(request: Request, env: Env, path: string, url: URL)
   return json(request, { error: 'not found' }, 404)
 }
 
+// ------------------------------------------------------------- meting
+
+/** The configured Meting-API service (multi-source front for
+ *  QQ / Qishui / Kugou / NetEase), or null when unconfigured.
+ *  The URL is a plain config value; the API Token lives under
+ *  'meting:token' and is never published. */
+async function getMetingConfig(env: Env): Promise<MetingConfig | null> {
+  const baseUrl = ((await getConfigValue(env, 'metingApiUrl')) || '').trim()
+  const token = ((await getConfigValue(env, 'meting:token')) || '').trim()
+  if (!baseUrl || !token) return null
+  return { baseUrl, token }
+}
+
+function metingSongShape(server: string, track: MetingTrack) {
+  return {
+    id: String(track.id),
+    name: track.title || track.name || '',
+    artists: track.author || track.artist || '',
+    album: '',
+    cover: track.pic,
+    duration: metingDurationSeconds(server as never, track.duration),
+  }
+}
+
+async function handleSource(request: Request, env: Env, path: string, url: URL): Promise<Response> {
+  const cfg = await getMetingConfig(env)
+  if (!cfg) return json(request, { error: 'meting not configured' }, 404)
+  const server = url.searchParams.get('server') || ''
+  // The qishui audio proxy is server-agnostic (it carries its
+  // own play token); everything else needs a valid server.
+  if (path === '/api/source/audio') {
+    const raw = url.searchParams.get('u') || ''
+    let target: URL | null = null
+    try {
+      target = new URL(raw)
+    } catch {
+      target = null
+    }
+    const base = new URL(cfg.baseUrl)
+    if (!target || target.origin !== base.origin || !target.pathname.endsWith('/audio/qishui')) {
+      return json(request, { error: 'audio url not on the meting service' }, 400)
+    }
+    const upstream = await metingProxyFetch(cfg, target, request.headers.get('Range'))
+    const headers = new Headers()
+    for (const name of ['Content-Type', 'Content-Length', 'Content-Range', 'Accept-Ranges']) {
+      const value = upstream.headers.get(name)
+      if (value) headers.set(name, value)
+    }
+    return new Response(upstream.body, { status: upstream.status, headers })
+  }
+  if (!isMetingServer(server)) return json(request, { error: 'unknown server' }, 400)
+  try {
+    if (path === '/api/source/search') {
+      const keywords = url.searchParams.get('keywords') || ''
+      if (!keywords) return json(request, { error: 'keywords required' }, 400)
+      const kind = url.searchParams.get('type') || 'songs'
+      if (kind === 'playlists') {
+        const tracks = await metingTracks(cfg, server, 'search_playlist', keywords)
+        return json(request, {
+          playlists: tracks.map((track) => ({
+            id: String(track.id),
+            name: track.title,
+            artist: track.author,
+            cover: track.pic,
+            year: '',
+            trackCount: 0,
+          })),
+        })
+      }
+      const tracks = await metingTracks(cfg, server, 'search', keywords)
+      return json(request, { songs: tracks.map((track) => metingSongShape(server, track)) })
+    }
+    if (path === '/api/source/song-url') {
+      const id = url.searchParams.get('id') || ''
+      if (!id) return json(request, { error: 'id required' }, 400)
+      const result = await metingSongUrl(cfg, server, id)
+      if (!result) return json(request, { url: null })
+      // Qishui URLs point back at the Meting service and need
+      // signed headers a browser cannot send — route those
+      // through the local audio proxy instead.
+      let songUrl = result.url
+      try {
+        if (new URL(songUrl).origin === new URL(cfg.baseUrl).origin) {
+          songUrl = `/api/source/audio?u=${encodeURIComponent(songUrl)}`
+        }
+      } catch {
+        // not a URL — pass through untouched
+      }
+      return json(request, { url: songUrl })
+    }
+    if (path === '/api/source/lyric') {
+      const id = url.searchParams.get('id') || ''
+      if (!id) return json(request, { error: 'id required' }, 400)
+      return json(request, { lyric: await metingLyric(cfg, server, id), tlyric: '' })
+    }
+    if (path === '/api/source/playlist') {
+      const id = url.searchParams.get('id') || ''
+      if (!id) return json(request, { error: 'id required' }, 400)
+      const tracks = await metingTracks(cfg, server, 'playlist', id)
+      const songs = tracks.map((track) => metingSongShape(server, track))
+      return json(request, {
+        id,
+        kind: 'playlist',
+        name: '',
+        artist: '',
+        cover: songs[0]?.cover ?? '',
+        year: '',
+        trackCount: songs.length,
+        songs,
+      })
+    }
+  } catch (error) {
+    if (error instanceof MetingError) {
+      return json(request, { error: error.message, code: error.code }, error.status >= 500 ? 502 : error.status)
+    }
+    return json(request, { error: 'meting request failed' }, 502)
+  }
+  return json(request, { error: 'not found' }, 404)
+}
+
 // ------------------------------------------------------------- router
 
 /** Single entry point for the backend routes, called by the Worker
@@ -778,6 +943,9 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
   }
   if (path.startsWith('/api/netease/') && request.method === 'GET') {
     return handleNetease(request, env, path, url)
+  }
+  if (path.startsWith('/api/source/') && request.method === 'GET') {
+    return handleSource(request, env, path, url)
   }
   if (path.startsWith('/api/admin/')) return handleAdmin(request, env, path)
 

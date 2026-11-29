@@ -323,7 +323,8 @@ async function finishExitFlight() {
 // routed away — see utils/audioElements for why); this view
 // only borrows them through the shared refs.
 import { audioRef, scratchSoundRef } from '../utils/audioElements';
-import { neteaseApi } from '../services/neteaseService';
+import { neteaseApi } from '../services/neteaseService'
+import { parseSourceRef, sourceApi } from '../services/sourceService';
 import {
   createFlyer,
   endTransition,
@@ -340,23 +341,26 @@ import { activeLyricIndex, parseLyrics, type LyricLine } from '../utils/lyrics';
 // --- Lyrics (NetEase tracks) ---
 // Lyric lines live in playerStore so the iPod skin can show them too.
 const lyricsOpen = ref(false);
-const lyricCache = new Map<number, LyricLine[]>();
+const lyricCache = new Map<string, LyricLine[]>();
 async function loadLyricsForSong(song: Song | null) {
   const src = song?.src ?? '';
-  if (!src.startsWith('netease:')) {
+  const isNetease = src.startsWith('netease:');
+  const sourceRef = isNetease ? null : parseSourceRef(src);
+  if (!isNetease && !sourceRef) {
     playerStore.setLyricLines([]);
     return;
   }
-  const id = Number(src.slice('netease:'.length));
-  const cached = lyricCache.get(id);
+  const cached = lyricCache.get(src);
   if (cached) {
     playerStore.setLyricLines(cached);
     return;
   }
   try {
-    const data = await neteaseApi.lyric(id);
+    const data = isNetease
+      ? await neteaseApi.lyric(Number(src.slice('netease:'.length)))
+      : await sourceApi.lyric(sourceRef!.server, sourceRef!.id);
     const lines = parseLyrics(data.lyric, data.tlyric);
-    lyricCache.set(id, lines);
+    lyricCache.set(src, lines);
     if (playerStore.currentSong?.src === src) playerStore.setLyricLines(lines);
   } catch {
     if (playerStore.currentSong?.src === src) playerStore.setLyricLines([]);
@@ -386,15 +390,18 @@ function seekToLine(line: LyricLine) {
 // current song after the await, so a slow lookup for a skipped track
 // never overwrites the new track's source.
 async function resolvePlayableSrc(src: string): Promise<string> {
-  if (!src.startsWith('netease:')) return src
+  const sourceRef = parseSourceRef(src)
+  if (!src.startsWith('netease:') && !sourceRef) return src
   try {
-    const url = await neteaseApi.songUrl(Number(src.slice('netease:'.length)))
+    const url = src.startsWith('netease:')
+      ? await neteaseApi.songUrl(Number(src.slice('netease:'.length)))
+      : await sourceApi.songUrl(sourceRef!.server, sourceRef!.id)
     if (url) {
       unavailableStreak = 0
       return url
     }
   } catch (error) {
-    console.error('[AlbumPlayer] NetEase URL resolution failed:', error)
+    console.error('[AlbumPlayer] URL resolution failed:', error)
   }
   return ''
 }
