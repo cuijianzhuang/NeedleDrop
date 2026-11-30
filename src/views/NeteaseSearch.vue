@@ -270,11 +270,11 @@ function formatDuration(seconds: number): string {
   inset: 0;
   overflow-y: auto;
   background:
-    radial-gradient(900px 480px at 50% -8%, rgba(229, 45, 39, 0.13), transparent 62%),
+    radial-gradient(1100px 560px at 50% -10%, rgba(229, 45, 39, 0.18), transparent 62%),
     radial-gradient(760px 520px at 88% 112%, rgba(229, 45, 39, 0.05), transparent 60%),
     #0a0a0c;
   color: #ececf0;
-  padding: 96px clamp(16px, 5vw, 56px) 90px;
+  padding: 64px clamp(16px, 5vw, 56px) 90px;
   box-sizing: border-box;
   z-index: 5;
 }
@@ -403,11 +403,15 @@ function formatDuration(seconds: number): string {
   font-size: 13px;
 }
 .ne-chip:hover { background: rgba(255, 255, 255, 0.11); color: #fff; }
-.ne-head { max-width: 1060px; margin: 0 auto 20px; display: flex; align-items: baseline; gap: 14px; }
-.ne-back { color: #9a9aa5; text-decoration: none; font-size: 14px; }
-.ne-back:hover { color: #fff; }
-.ne-head h2 { font-family: 'Noto Serif SC', Georgia, serif; font-size: 26px; font-weight: 700; }
-.ne-sub { color: #76767f; font-size: 13px; }
+.ne-head { max-width: 1060px; margin: 0 auto 24px; display: flex; align-items: center; gap: 16px; }
+.ne-back {
+  color: #c9c9d1; text-decoration: none; font-size: 13.5px; flex: none;
+  border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 999px;
+  padding: 6px 14px; background: rgba(255, 255, 255, 0.04);
+}
+.ne-back:hover { color: #fff; background: rgba(255, 255, 255, 0.1); }
+.ne-head h2 { font-family: 'Noto Serif SC', Georgia, serif; font-size: 34px; font-weight: 700; letter-spacing: 0.02em; }
+.ne-sub { color: #9a9aa5; font-size: 13px; }
 .ne-search { max-width: 1060px; margin: 0 auto 14px; display: flex; gap: 8px; }
 .ne-search input {
   flex: 1; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 14px;
