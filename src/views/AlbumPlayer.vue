@@ -1064,6 +1064,11 @@ onUnmounted(() => {
               @pointercancel="onRecordPointerUp"
             >
               <img src="@/assets/record.svg" alt="Vinyl Record" class="vinyl-svg" draggable="false" />
+              <!-- The light spot lives in its own layer and never
+                   rotates: on a real turntable the reflection is
+                   fixed by the room light while the grooves turn
+                   underneath it. -->
+              <img src="@/assets/record-gloss.svg" alt="" aria-hidden="true" class="vinyl-gloss" draggable="false" />
               <!-- Record label area -->
               <div class="record-album-title">
                 <div class="record-label-top">
@@ -1406,6 +1411,15 @@ onUnmounted(() => {
   .record-container:hover .vinyl-svg {
     filter: drop-shadow(-15px 10px 20px rgba(0, 0, 0, 0.8)) brightness(1.1); /* Highlight effect */
   }
+}
+
+.vinyl-gloss {
+  position: absolute;
+  width: 380px;
+  height: 380px;
+  z-index: 3; /* above the grooves, below the label (z 4) */
+  pointer-events: none;
+  -webkit-user-drag: none;
 }
 
 .vinyl-svg {
