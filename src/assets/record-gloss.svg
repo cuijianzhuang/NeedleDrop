@@ -1,0 +1,17 @@
+<svg width="380" height="380" viewBox="0 0 380 380" fill="none" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<filter id="filter0_f_138_59" x="160.371" y="-137.564" width="457.956" height="540.413" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feBlend mode="normal" in="SourceGraphic" in2="BackgroundImageFix" result="shape"/>
+<feGaussianBlur stdDeviation="15.3" result="effect1_foregroundBlur_138_59"/>
+</filter>
+<mask id="mask0_138_59" style="mask-type:alpha" maskUnits="userSpaceOnUse" x="0" y="0" width="380" height="380">
+<circle cx="190" cy="190" r="190" fill="#D9D9D9"/>
+</mask>
+</defs>
+<g mask="url(#mask0_138_59)">
+<g opacity="0.3" filter="url(#filter0_f_138_59)">
+<path d="M190.971 192.413L587.726 372.249C560.478 330.151 451.784 -78.6269 411.336 -106.964L190.971 192.413Z" fill="#5D5D5D" style="fill:#5D5D5D;fill:color(display-p3 0.3647 0.3647 0.3647);fill-opacity:1;"/>
+</g>
+</g>
+</svg>
