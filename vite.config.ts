@@ -31,6 +31,13 @@ export default defineConfig({
         // on first use instead (rule below).
         globIgnores: ['**/fonts/NotoSerifSC-*.woff2'],
         navigateFallback: '/index.html',
+        // /api/* must never be answered with the app shell: the
+        // GitHub login button and the OAuth callback are top-level
+        // navigations to /api/admin/github/*, and the fallback was
+        // swallowing them — the browser landed on the homepage and
+        // the request never reached the Worker (no audit row, no
+        // pending state). API paths are endpoints, never SPA routes.
+        navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [
           {
             // Live config/library endpoints: fresh first, cache as
