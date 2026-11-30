@@ -162,7 +162,13 @@ async function refreshStatus() {
           ? '该 GitHub 账号不在允许名单里'
           : ghErr === 'not_configured'
             ? 'GitHub 登录尚未配置完整'
-            : 'GitHub 登录失败，请重试或用密码登录'
+            : ghErr === 'token:incorrect_client_credentials'
+              ? 'GitHub 说 Client Secret 与这个 App 不配对：到该 OAuth App 页重新复制 Secret（或重新生成一个）填回后台的 GitHub 卡'
+              : ghErr === 'token:bad_verification_code'
+                ? '授权码已过期或已用过：重新点一次「用 GitHub 登录」，在 GitHub 授权后不要停留'
+                : ghErr.startsWith('token:')
+                  ? `GitHub 换码失败（${ghErr.slice(6)}），请重试或用密码登录`
+                  : 'GitHub 登录失败，请重试或用密码登录'
       history.replaceState(null, '', location.pathname)
     }
   }

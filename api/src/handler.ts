@@ -266,8 +266,17 @@ async function handleGithubCallback(request: Request, env: Env): Promise<Respons
     }),
     signal: AbortSignal.timeout(15_000),
   }).catch(() => null)
-  const tokenBody = tokenRes?.ok ? ((await tokenRes.json().catch(() => null)) as { access_token?: string } | null) : null
-  if (!tokenBody?.access_token) return fail('token')
+  // GitHub answers credential problems with a 401 JSON body and an
+  // expired/reused code with a 200 body carrying `error` — parse
+  // either way and keep the code: 'token' alone cannot tell a wrong
+  // secret from a stale code.
+  const tokenBody = tokenRes
+    ? ((await tokenRes.json().catch(() => null)) as { access_token?: string; error?: string } | null)
+    : null
+  if (!tokenBody?.access_token) {
+    const ghError = tokenBody?.error || `http_${tokenRes?.status ?? 0}`
+    return fail(`token:${ghError}`, ghError)
+  }
   const userRes = await fetch('https://api.github.com/user', {
     headers: {
       authorization: `Bearer ${tokenBody.access_token}`,
