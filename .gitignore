@@ -30,4 +30,7 @@ dist-ssr
 # sitemap file
 sitemap.xml.wrangler
 
+# wrangler local state (dev server, local D1/R2)
+.wrangler
+
 .dev.vars

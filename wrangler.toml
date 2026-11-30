@@ -11,6 +11,23 @@ compatibility_date = "2025-06-01"
 directory = "dist"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
+# Let the Worker see every request before the asset layer answers it.
+#
+# Without this, Cloudflare's asset layer answers *top-level navigations*
+# that don't match a file with index.html (that is what
+# not_found_handling = "single-page-application" means) and the Worker
+# never runs. That silently broke the whole GitHub OAuth flow, because
+# both of its steps are navigations:
+#   /api/admin/github/login     -> the <a>/button target
+#   /api/admin/github/callback  -> where GitHub redirects the browser
+# Both got the SPA shell instead of the 302, so sign-in bounced back to
+# the login page with nothing to report. curl never reproduced it (no
+# Sec-Fetch-Mode: navigate), which is why it looked like a caching bug.
+#
+# api/src/index.ts already sends /api/* and /media/* to the API handler
+# and everything else to env.ASSETS.fetch(), so routing stays correct;
+# the SPA fallback still applies to that inner ASSETS call.
+run_worker_first = true
 
 # Daily 03:00 Asia/Shanghai (19:00 UTC): auto-update imported
 # playlists / albums from their online sources.
