@@ -79,7 +79,7 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const adminApi = {
-  status: () => call<{ setupDone: boolean; authed: boolean }>('/api/admin/status'),
+  status: () => call<{ setupDone: boolean; authed: boolean; github: boolean }>('/api/admin/status'),
   setup: (setupToken: string, password: string) =>
     call<{ ok: boolean }>('/api/admin/setup', {
       method: 'POST',
@@ -146,6 +146,10 @@ export const adminApi = {
     call<{
       servers: { server: string; ok: boolean; count?: number; code?: string; error?: string }[]
     }>('/api/admin/meting/test', { method: 'POST' }),
+  githubStatus: () =>
+    call<{ hasClientId: boolean; hasClientSecret: boolean; adminLogin: string; configured: boolean }>('/api/admin/github'),
+  githubSave: (body: { clientId?: string; clientSecret?: string; adminLogin?: string }) =>
+    call<{ ok: boolean }>('/api/admin/github', { method: 'POST', body: JSON.stringify(body) }),
   umamiStatus: () => call<{ hasApiKey: boolean; hasLogin: boolean }>('/api/admin/umami'),
   umamiSave: (body: { apiKey?: string; username?: string; password?: string }) =>
     call<{ ok: boolean }>('/api/admin/umami', { method: 'POST', body: JSON.stringify(body) }),

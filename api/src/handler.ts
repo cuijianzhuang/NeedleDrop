@@ -176,11 +176,102 @@ async function setConfigValue(env: Env, key: string, value: string): Promise<voi
 /** Public site config = site_config rows without the admin: prefix. */
 async function readPublicConfig(env: Env): Promise<Record<string, string>> {
   const { results } = await env.DB.prepare(
-    "SELECT key, value FROM site_config WHERE key NOT LIKE 'admin:%' AND key NOT LIKE 'netease:%' AND key NOT LIKE 'meting:%' AND key NOT LIKE 'umami:%'",
+    "SELECT key, value FROM site_config WHERE key NOT LIKE 'admin:%' AND key NOT LIKE 'netease:%' AND key NOT LIKE 'meting:%' AND key NOT LIKE 'umami:%' AND key NOT LIKE 'github:%'",
   ).all<{ key: string; value: string }>()
   const config: Record<string, string> = {}
   for (const row of results) config[row.key] = row.value
   return config
+}
+
+// ----------------------------------------------------- github login
+
+const GITHUB_STATE_COOKIE = 'nd_gh_state'
+
+interface GithubConfig {
+  clientId: string
+  clientSecret: string
+  adminLogin: string
+}
+
+/** GitHub OAuth app credentials + the one allowed account, stored
+ *  as server-side secrets (never published, never sent down). */
+async function getGithubConfig(env: Env): Promise<GithubConfig | null> {
+  const clientId = ((await getConfigValue(env, 'github:client_id')) || '').trim()
+  const clientSecret = ((await getConfigValue(env, 'github:client_secret')) || '').trim()
+  const adminLogin = ((await getConfigValue(env, 'github:admin_login')) || '').trim()
+  if (!clientId || !clientSecret || !adminLogin) return null
+  return { clientId, clientSecret, adminLogin }
+}
+
+/** The allowlist check: exactly one GitHub account may sign in
+ *  (logins are case-insensitive on GitHub). */
+export function githubLoginAllowed(configured: string, actual: string): boolean {
+  const want = configured.trim().toLowerCase()
+  return want !== '' && want === actual.trim().toLowerCase()
+}
+
+function githubStateCookie(state: string, maxAge: number): string {
+  return `${GITHUB_STATE_COOKIE}=${state}; Path=/api/admin/github; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`
+}
+
+async function handleGithubLogin(request: Request, env: Env): Promise<Response> {
+  const cfg = await getGithubConfig(env)
+  if (!cfg) return new Response('github login is not configured', { status: 404 })
+  const state = bytesToHex(crypto.getRandomValues(new Uint8Array(16)))
+  const authorize = new URL('https://github.com/login/oauth/authorize')
+  authorize.searchParams.set('client_id', cfg.clientId)
+  authorize.searchParams.set('redirect_uri', `${new URL(request.url).origin}/api/admin/github/callback`)
+  authorize.searchParams.set('scope', 'read:user')
+  authorize.searchParams.set('state', state)
+  const headers = new Headers({ Location: authorize.toString() })
+  headers.append('Set-Cookie', githubStateCookie(state, 600))
+  return new Response(null, { status: 302, headers })
+}
+
+async function handleGithubCallback(request: Request, env: Env): Promise<Response> {
+  const url = new URL(request.url)
+  const fail = async (reason: string, detail = ''): Promise<Response> => {
+    await audit(env, 'admin.login_github_failed', detail || reason)
+    const headers = new Headers({ Location: `/admin?gh_error=${encodeURIComponent(reason)}` })
+    headers.append('Set-Cookie', githubStateCookie('', 0))
+    return new Response(null, { status: 302, headers })
+  }
+  const cfg = await getGithubConfig(env)
+  if (!cfg) return fail('not_configured')
+  const code = url.searchParams.get('code') || ''
+  const state = url.searchParams.get('state') || ''
+  const cookie = request.headers.get('Cookie') || ''
+  const stateCookie = cookie.match(new RegExp(`(?:^|;\\s*)${GITHUB_STATE_COOKIE}=([^;]+)`))?.[1] || ''
+  if (!code || !state || !stateCookie || state !== stateCookie) return fail('state')
+  const tokenRes = await fetch('https://github.com/login/oauth/access_token', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({
+      client_id: cfg.clientId,
+      client_secret: cfg.clientSecret,
+      code,
+      redirect_uri: `${url.origin}/api/admin/github/callback`,
+    }),
+    signal: AbortSignal.timeout(15_000),
+  }).catch(() => null)
+  const tokenBody = tokenRes?.ok ? ((await tokenRes.json().catch(() => null)) as { access_token?: string } | null) : null
+  if (!tokenBody?.access_token) return fail('token')
+  const userRes = await fetch('https://api.github.com/user', {
+    headers: {
+      authorization: `Bearer ${tokenBody.access_token}`,
+      accept: 'application/vnd.github+json',
+      'user-agent': 'NeedleDrop',
+    },
+    signal: AbortSignal.timeout(15_000),
+  }).catch(() => null)
+  const user = userRes?.ok ? ((await userRes.json().catch(() => null)) as { login?: string } | null) : null
+  const login = user?.login || ''
+  if (!login || !githubLoginAllowed(cfg.adminLogin, login)) return fail('not_allowed', login || 'unknown')
+  await audit(env, 'admin.login_github', login)
+  const headers = new Headers({ Location: '/admin' })
+  headers.append('Set-Cookie', sessionCookieHeader(await issueSession(env), SESSION_TTL_SECONDS))
+  headers.append('Set-Cookie', githubStateCookie('', 0))
+  return new Response(null, { status: 302, headers })
 }
 
 // ---------------------------------------------------- snapshot build
@@ -364,10 +455,13 @@ async function handleAdmin(request: Request, env: Env, path: string): Promise<Re
   // Public admin endpoints (setup + login + status).
   if (path === '/api/admin/setup' && request.method === 'POST') return handleSetup(request, env)
   if (path === '/api/admin/login' && request.method === 'POST') return handleLogin(request, env)
+  if (path === '/api/admin/github/login' && request.method === 'GET') return handleGithubLogin(request, env)
+  if (path === '/api/admin/github/callback' && request.method === 'GET') return handleGithubCallback(request, env)
   if (path === '/api/admin/status' && request.method === 'GET') {
     return json(request, {
       setupDone: !!(await getConfigValue(env, 'admin:password_hash')),
       authed: await hasValidSession(request, env),
+      github: !!(await getGithubConfig(env)),
     })
   }
 
@@ -555,6 +649,27 @@ async function handleAdmin(request: Request, env: Env, path: string): Promise<Re
     } catch (e) {
       return json(request, { error: e instanceof Error ? e.message : 'umami request failed' }, 502)
     }
+  }
+  if (path === '/api/admin/github' && request.method === 'GET') {
+    const cfg = await getGithubConfig(env)
+    return json(request, {
+      hasClientId: !!((await getConfigValue(env, 'github:client_id')) || '').trim(),
+      hasClientSecret: !!((await getConfigValue(env, 'github:client_secret')) || '').trim(),
+      adminLogin: ((await getConfigValue(env, 'github:admin_login')) || '').trim(),
+      configured: !!cfg,
+    })
+  }
+  if (path === '/api/admin/github' && request.method === 'POST') {
+    const body = (await request.json().catch(() => null)) as {
+      clientId?: string
+      clientSecret?: string
+      adminLogin?: string
+    } | null
+    if (body?.clientId?.trim()) await setConfigValue(env, 'github:client_id', body.clientId.trim())
+    if (body?.clientSecret?.trim()) await setConfigValue(env, 'github:client_secret', body.clientSecret.trim())
+    if (body?.adminLogin?.trim()) await setConfigValue(env, 'github:admin_login', body.adminLogin.trim().replace(/^@/, ''))
+    await audit(env, 'github.config')
+    return json(request, { ok: true })
   }
   if (path === '/api/admin/meting' && request.method === 'GET') {
     return json(request, {
