@@ -287,6 +287,25 @@ async function doLogin() {
   }
 }
 
+/** Start the GitHub OAuth flow as a deliberate navigation.
+ *
+ *  This used to be a plain <a href>. That let two things pre-fetch the
+ *  endpoint — the browser's speculation rules and Cloudflare's Speed
+ *  Brain — and starting a flow mints a fresh server-side state, so a
+ *  background prefetch burned a state (and its response got cached and
+ *  replayed). The real click then followed a spent redirect and the
+ *  user simply bounced back to the login page. Navigating from a click
+ *  handler, with a unique query so no cached copy can ever match,
+ *  removes that whole class of failure. */
+function startGithubLogin() {
+  error.value = ''
+  ghError.value = ''
+  busy.value = true
+  const url = new URL('/api/admin/github/login', location.origin)
+  url.searchParams.set('t', String(Date.now()))
+  location.assign(url.toString())
+}
+
 async function doLogout() {
   await run(() => adminApi.logout())
   phase.value = 'login'
@@ -830,7 +849,7 @@ onMounted(() => {
         <button type="submit" class="primary auth-submit" :disabled="busy">登录</button>
         <template v-if="githubEnabled">
           <p class="auth-or">或</p>
-          <a class="gh-login" href="/api/admin/github/login">用 GitHub 登录</a>
+          <button type="button" class="gh-login" :disabled="busy" @click="startGithubLogin">用 GitHub 登录</button>
         </template>
       </form>
     </div>
@@ -1306,11 +1325,13 @@ button.block { width: 100%; }
 .auth-card label { margin-bottom: 15px; }
 .auth-or { text-align: center; color: #8f8a84; font-size: 12px; margin: 14px 0 8px; }
 .gh-login {
-  display: block; text-align: center; text-decoration: none;
+  display: block; width: 100%; text-align: center; text-decoration: none;
   background: #26221f; color: #ececf0; border: 1px solid rgba(255, 255, 255, 0.13);
-  border-radius: 10px; padding: 9px 15px; font-weight: 600;
+  border-radius: 10px; padding: 9px 15px;
+  font: inherit; font-weight: 600; cursor: pointer;
 }
 .gh-login:hover { background: #332d29; }
+.gh-login:disabled { opacity: 0.6; cursor: default; }
 .auth-submit { width: 100%; padding: 11px; font-size: 15px; border-radius: 12px; margin-top: 2px; }
 .auth-loading { text-align: center; color: #9a9aa5; padding: 30px; }
 .auth-wrap .banner { margin-bottom: 12px; }
