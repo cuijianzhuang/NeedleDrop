@@ -205,6 +205,12 @@ function formatDuration(seconds: number): string {
       >{{ SOURCE_LABELS[s] }}</button>
     </nav>
 
+    <nav class="ne-tabs ne-types">
+      <button :class="{ active: tab === 'songs' }" @click="switchTab('songs')">单曲</button>
+      <button v-if="source === 'netease'" :class="{ active: tab === 'albums' }" @click="switchTab('albums')">专辑</button>
+      <button :class="{ active: tab === 'playlists' }" @click="switchTab('playlists')">歌单</button>
+    </nav>
+
     <section v-if="source === 'netease' && fmSongs.length" class="fm">
       <div class="fm-head">
         <h3 class="ne-sec-title">私人漫游</h3>
@@ -229,18 +235,12 @@ function formatDuration(seconds: number): string {
       <button v-for="q in SUGGESTIONS" :key="q" class="ne-chip" @click="suggest(q)">{{ q }}</button>
     </div>
 
-    <nav class="ne-tabs">
-      <button :class="{ active: tab === 'songs' }" @click="switchTab('songs')">单曲</button>
-      <button v-if="source === 'netease'" :class="{ active: tab === 'albums' }" @click="switchTab('albums')">专辑</button>
-      <button :class="{ active: tab === 'playlists' }" @click="switchTab('playlists')">歌单</button>
-    </nav>
-
     <p v-if="error" class="ne-error">{{ error }}</p>
     <p v-else-if="busy" class="ne-hint">加载中…</p>
     <p v-else-if="searched && tab === 'songs' && !viewSongs.length" class="ne-hint">没有找到单曲</p>
     <p v-else-if="searched && tab !== 'songs' && !viewCollections.length" class="ne-hint">没有找到结果</p>
 
-    <ul v-if="tab === 'songs'" class="ne-songs">
+    <ul v-if="tab === 'songs' && viewSongs.length" class="ne-songs">
       <li v-for="(song, index) in viewSongs" :key="song.id">
         <button class="ne-song" @click="playSong(index)">
           <img v-if="song.cover" :src="song.cover" alt="" loading="lazy" />
@@ -254,7 +254,7 @@ function formatDuration(seconds: number): string {
       </li>
     </ul>
 
-    <div v-else class="ne-grid">
+    <div v-else-if="viewCollections.length" class="ne-grid">
       <button v-for="item in viewCollections" :key="item.id" class="ne-card" @click="openCollection(item)">
         <img v-if="item.cover" :src="item.cover" alt="" loading="lazy" />
         <span class="ne-card-name">{{ item.name }}</span>
@@ -373,11 +373,9 @@ function formatDuration(seconds: number): string {
   font-size: 13.5px;
   font-weight: 600;
   line-height: 1.35;
-  min-height: 2.7em;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+  white-space: nowrap;
   overflow: hidden;
+  text-overflow: ellipsis;
 }
 .fm-artist {
   color: #8b8b95;
@@ -418,12 +416,13 @@ function formatDuration(seconds: number): string {
 }
 .ne-search input:focus { outline: none; border-color: rgba(229, 45, 39, 0.65); box-shadow: 0 0 0 3px rgba(229, 45, 39, 0.18); }
 .ne-search button {
-  background: #d42a24; border: none; color: #fff; font-weight: 600; border-radius: 12px;
+  background: #d42a24; border: none; color: #fff; font-weight: 600; border-radius: 14px;
+  box-shadow: 0 8px 20px rgba(212, 42, 36, 0.25);
   padding: 0 22px; cursor: pointer; font-size: 15px;
 }
 .ne-search button:disabled { opacity: 0.5; }
 .ne-tabs { max-width: 1060px; margin: 0 auto 16px; display: flex; gap: 4px; }
-.ne-sources {
+.ne-sources, .ne-types {
   display: flex;
   width: fit-content;
   background: rgba(255, 255, 255, 0.06);
@@ -432,8 +431,8 @@ function formatDuration(seconds: number): string {
   padding: 4px;
   gap: 2px;
 }
-.ne-sources button { border-color: transparent; }
-.ne-sources button.active { border-color: transparent; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4); }
+.ne-sources button, .ne-types button { border-color: transparent; }
+.ne-sources button.active, .ne-types button.active { border-color: transparent; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4); }
 .ne-tabs button {
   background: transparent; border: 1px solid rgba(255, 255, 255, 0.12); color: #9a9aa5;
   border-radius: 999px; padding: 6px 18px; cursor: pointer; font-size: 14px;
@@ -469,6 +468,9 @@ function formatDuration(seconds: number): string {
 .ne-card img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 14px; box-shadow: 0 12px 26px rgba(0, 0, 0, 0.5); }
 .ne-card:hover img { transform: translateY(-3px); }
 .ne-card img { transition: transform 0.15s ease; }
-.ne-card-name { font-size: 14px; font-weight: 600; line-height: 1.35; }
-.ne-card-meta { color: #8b8b95; font-size: 12px; }
+.ne-card-name {
+  font-size: 14px; font-weight: 600; line-height: 1.35;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.ne-card-meta { color: #8b8b95; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>
