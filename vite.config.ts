@@ -40,12 +40,28 @@ export default defineConfig({
         navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [
           {
+            // Auth/admin endpoints must never touch the cache. These
+            // are state-changing or session-bearing and several answer
+            // with a 302 (GitHub OAuth login + callback); a cached
+            // redirect gets replayed on the next login attempt and the
+            // browser bounces straight back with a stale response, so
+            // the user lands on the homepage and never signs in.
+            urlPattern: ({ url }) =>
+              url.pathname.startsWith('/api/admin/') || url.pathname.startsWith('/api/auth/'),
+            handler: 'NetworkOnly',
+          },
+          {
             // Live config/library endpoints: fresh first, cache as
-            // the offline fallback.
-            urlPattern: ({ url }) => url.pathname.startsWith('/api/'),
+            // the offline fallback. GET only — POST/PUT/DELETE fall
+            // through to the network untouched.
+            urlPattern: ({ url, request }) =>
+              url.pathname.startsWith('/api/') && request.method === 'GET',
             handler: 'NetworkFirst',
             options: {
               cacheName: 'needledrop-api',
+              // Never cache redirects: only genuine 200s are worth
+              // holding for offline use.
+              cacheableResponse: { statuses: [200] },
               expiration: { maxEntries: 32, maxAgeSeconds: 86400 },
             },
           },
