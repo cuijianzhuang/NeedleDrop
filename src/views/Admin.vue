@@ -1345,6 +1345,51 @@ button.block { width: 100%; }
 }
 @media (max-width: 700px) {
   .admin-tabs { position: static; transform: none; order: 3; width: 100%; justify-content: center; }
+
+  /* Cards breathe less: 22px padding wastes a phone's width, and
+     the editor head's bleed must follow the card padding. */
+  .card { padding: 16px; }
+  .editor-head {
+    margin: -16px -16px 14px; padding: 14px 16px 10px; top: -16px;
+    flex-wrap: wrap; row-gap: 10px;
+  }
+  .editor-head h3 { font-size: 16px; }
+  /* Save / Delete become a full-width row of their own instead of
+     being squeezed past the right edge next to the cover. */
+  .editor-actions { margin-left: 0; width: 100%; }
+  .editor-actions button { flex: 1; padding: 9px 0; }
+
+  /* Track rows: the 4-column table cannot fit a phone, so each row
+     becomes a small grid — number and actions on the sides, title
+     over file path. (Scoped to the editor: the publish tab's
+     tables keep their own layout below.) */
+  .admin-editor .admin-tracks thead { display: none; }
+  .admin-editor .admin-tracks tbody tr {
+    display: grid;
+    grid-template-columns: 22px minmax(0, 1fr) auto;
+    grid-template-areas: 'num title actions' 'num file actions';
+    column-gap: 8px; row-gap: 5px;
+    padding: 8px 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  }
+  .admin-editor .admin-tracks td { padding: 0; border-bottom: none; }
+  .admin-editor .admin-tracks td.num { grid-area: num; padding-top: 8px; }
+  .admin-editor .admin-tracks td:nth-child(2) { grid-area: title; }
+  .admin-editor .admin-tracks td:nth-child(3) { grid-area: file; }
+  .admin-editor .admin-tracks td.track-actions { grid-area: actions; width: auto; align-self: center; }
+  .track-actions .ghost { padding: 6px 8px; }
+
+  /* Audit table: fixed 150px + 132px columns left ~30px for the
+     detail column on a phone. Narrow the first two, shrink type. */
+  .audit-table { font-size: 12px; }
+  .audit-scroll .audit-table th:nth-child(1), .audit-scroll .audit-table td:nth-child(1) { width: 102px; }
+  .audit-scroll .audit-table th:nth-child(2), .audit-scroll .audit-table td:nth-child(2) { width: 94px; }
+  .audit-table td, .audit-table th { padding: 5px 4px; }
+
+  /* Track inputs stretch to the column instead of sitting at
+     their intrinsic ~170px. */
+  .admin-editor .admin-tracks td:nth-child(2) input { width: 100%; box-sizing: border-box; }
+  .admin-editor .admin-tracks td .row input { flex: 1; min-width: 0; }
 }
 .admin-tabs button { border: none; background: transparent; border-radius: 999px; padding: 7px 18px; color: #9a9aa5; }
 .admin-tabs button:hover { background: rgba(255, 255, 255, 0.05); color: #ececf0; }
@@ -1522,7 +1567,7 @@ label.upload:hover { background: #332d29; }
 }
 @media (max-width: 760px) {
   .admin-library { grid-template-columns: 1fr; }
-  .admin-albums { position: static; max-height: none; width: 100%; box-sizing: border-box; }
+  .admin-albums { position: static; max-height: 44vh; width: 100%; box-sizing: border-box; }
   .admin-fields { grid-template-columns: 1fr; }
   .admin-head { justify-content: center; }
 }
