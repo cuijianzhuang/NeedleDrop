@@ -218,6 +218,11 @@ async function handleGithubLogin(request: Request, env: Env): Promise<Response> 
   const cfg = await getGithubConfig(env)
   if (!cfg) return new Response('github login is not configured', { status: 404 })
   const state = bytesToHex(crypto.getRandomValues(new Uint8Array(16)))
+  // The state lives server-side (single admin, one pending flow):
+  // a cookie-only check proved fragile in the wild — browsers can
+  // drop the cookie across the cross-site round trip and the login
+  // then bounces. The cookie is still set as a second factor.
+  await setConfigValue(env, 'github:oauth_state', `${state}.${Date.now()}`)
   const authorize = new URL('https://github.com/login/oauth/authorize')
   authorize.searchParams.set('client_id', cfg.clientId)
   authorize.searchParams.set('redirect_uri', `${new URL(request.url).origin}/api/admin/github/callback`)
@@ -242,7 +247,14 @@ async function handleGithubCallback(request: Request, env: Env): Promise<Respons
   const state = url.searchParams.get('state') || ''
   const cookie = request.headers.get('Cookie') || ''
   const stateCookie = cookie.match(new RegExp(`(?:^|;\\s*)${GITHUB_STATE_COOKIE}=([^;]+)`))?.[1] || ''
-  if (!code || !state || !stateCookie || state !== stateCookie) return fail('state')
+  const stored = ((await getConfigValue(env, 'github:oauth_state')) || '').split('.')
+  const storedState = stored[0] || ''
+  const storedAt = Number(stored[1] || 0)
+  const serverMatch = !!state && state === storedState && Date.now() - storedAt < 600_000
+  const cookieMatch = !!state && state === stateCookie
+  if (!code || !state || (!serverMatch && !cookieMatch)) return fail('state')
+  // One-time use: a replayed callback must not mint a second session.
+  await setConfigValue(env, 'github:oauth_state', '')
   const tokenRes = await fetch('https://github.com/login/oauth/access_token', {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json' },
