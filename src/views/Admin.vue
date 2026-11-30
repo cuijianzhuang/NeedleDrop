@@ -446,13 +446,42 @@ const nePreview = ref<NeteaseCollection | null>(null)
 const neSourcePreview = ref<SourceCollection | null>(null)
 const neBusy = ref(false)
 
+// When the import box does not hold a link / ID it is treated as a
+// name search instead: results land here and a click loads the
+// usual preview for the chosen collection.
+interface ImportPick {
+  id: string
+  name: string
+  artist: string
+  cover: string
+  trackCount: number
+}
+const nePicks = ref<ImportPick[]>([])
+
 async function fetchNePreview() {
   nePreview.value = null
   neSourcePreview.value = null
+  nePicks.value = []
+  const kw = neLink.value.trim()
   if (neSource.value !== 'netease') {
     const id = parseSourcePlaylistId(neLink.value)
     if (!id) {
-      error.value = `没认出这个链接，粘贴${SOURCE_LABELS[neSource.value]}的歌单链接或 ID`
+      if (!kw) {
+        error.value = `粘贴${SOURCE_LABELS[neSource.value]}的歌单链接或 ID，或输入歌单名搜索`
+        return
+      }
+      neBusy.value = true
+      try {
+        const found = await sourceApi.searchPlaylists(neSource.value, kw)
+        nePicks.value = found.playlists.map((c) => ({
+          id: c.id, name: c.name, artist: c.artist, cover: c.cover, trackCount: c.trackCount,
+        }))
+        if (!nePicks.value.length) error.value = `没搜到${SOURCE_LABELS[neSource.value]}歌单「${kw}」`
+      } catch (e) {
+        error.value = e instanceof Error ? e.message : String(e)
+      } finally {
+        neBusy.value = false
+      }
       return
     }
     neBusy.value = true
@@ -467,13 +496,51 @@ async function fetchNePreview() {
   }
   const parsed = parseNeteaseLink(neLink.value, neKind.value)
   if (!parsed) {
-    error.value = '没认出这个链接，粘贴网易云的歌单/专辑链接或 ID'
+    if (!kw) {
+      error.value = '粘贴网易云的歌单/专辑链接或 ID，或输入名称搜索'
+      return
+    }
+    neBusy.value = true
+    try {
+      const items =
+        neKind.value === 'album'
+          ? (await neteaseApi.searchAlbums(kw)).albums
+          : (await neteaseApi.searchPlaylists(kw)).playlists
+      nePicks.value = (items ?? []).map((c) => ({
+        id: String(c.id), name: c.name, artist: c.artist, cover: c.cover, trackCount: c.trackCount,
+      }))
+      if (!nePicks.value.length) {
+        error.value = `没搜到网易云${neKind.value === 'album' ? '专辑' : '歌单'}「${kw}」`
+      }
+    } catch (e) {
+      error.value = e instanceof Error ? e.message : String(e)
+    } finally {
+      neBusy.value = false
+    }
     return
   }
   neBusy.value = true
   try {
     nePreview.value =
       parsed.kind === 'album' ? await neteaseApi.album(parsed.id) : await neteaseApi.playlist(parsed.id)
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    neBusy.value = false
+  }
+}
+
+async function pickImport(item: ImportPick) {
+  neBusy.value = true
+  try {
+    if (neSource.value !== 'netease') {
+      neSourcePreview.value = await sourceApi.playlist(neSource.value, item.id)
+    } else if (neKind.value === 'album') {
+      nePreview.value = await neteaseApi.album(Number(item.id))
+    } else {
+      nePreview.value = await neteaseApi.playlist(Number(item.id))
+    }
+    nePicks.value = []
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
@@ -783,11 +850,11 @@ onMounted(() => {
           <h3 class="ne-title">在线导入</h3>
           <span class="spacer"></span>
           <span class="hint">导入为草稿，发布后才上线</span>
-          <button class="ghost import-toggle" @click="importOpen = !importOpen">{{ importOpen || nePreview || neSourcePreview ? '收起' : '展开' }}</button>
+          <button class="ghost import-toggle" @click="importOpen = !importOpen">{{ importOpen || nePreview || neSourcePreview || nePicks.length ? '收起' : '展开' }}</button>
         </div>
-        <template v-if="importOpen || nePreview || neSourcePreview">
+        <template v-if="importOpen || nePreview || neSourcePreview || nePicks.length">
         <div class="row">
-          <input v-model="neLink" class="grow" placeholder="粘贴歌单 / 专辑链接或 ID" />
+          <input v-model="neLink" class="grow" placeholder="粘贴歌单 / 专辑链接或 ID，或输入名称搜索" @keyup.enter="fetchNePreview" />
           <AdminSelect
             :model-value="neSource"
             :options="[
@@ -807,6 +874,18 @@ onMounted(() => {
           <span v-else class="hint">歌单</span>
           <button :disabled="neBusy" @click="fetchNePreview">获取</button>
         </div>
+        <ul v-if="nePicks.length" class="ne-picks">
+          <li v-for="item in nePicks" :key="item.id">
+            <button class="ne-pick" :disabled="neBusy" @click="pickImport(item)">
+              <img v-if="item.cover" :src="item.cover" alt="" loading="lazy" />
+              <span class="ne-pick-meta">
+                <strong>{{ item.name }}</strong>
+                <span>{{ item.artist }}<span v-if="item.trackCount"> · {{ item.trackCount }} 首</span></span>
+              </span>
+              <span class="ne-pick-go">选这个</span>
+            </button>
+          </li>
+        </ul>
         <div v-if="nePreview" class="ne-preview">
           <img v-if="nePreview.cover" :src="nePreview.cover" alt="" />
           <div class="ne-preview-meta">
@@ -1365,6 +1444,18 @@ label.upload:hover { background: #332d29; }
 
 /* ---------- netease ---------- */
 .ne-import { max-width: 1440px; margin: 0 auto 16px; box-sizing: border-box; }
+.ne-picks { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 342px; overflow-y: auto; }
+.ne-pick {
+  display: flex; align-items: center; gap: 12px; width: 100%; text-align: left;
+  background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 12px; padding: 8px 12px 8px 8px; cursor: pointer; color: inherit;
+}
+.ne-pick:hover { background: rgba(255, 255, 255, 0.07); }
+.ne-pick img { width: 44px; height: 44px; border-radius: 8px; object-fit: cover; flex: none; }
+.ne-pick-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ne-pick-meta strong { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ne-pick-meta span { color: #8f8a84; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ne-pick-go { color: #e52d27; font-size: 13px; font-weight: 600; flex: none; }
 .ne-title { margin: 0 0 10px; font-size: 15px; }
 .ne-preview { display: flex; gap: 12px; align-items: center; margin-top: 12px; }
 .ne-preview img { width: 56px; height: 56px; border-radius: 8px; object-fit: cover; }
