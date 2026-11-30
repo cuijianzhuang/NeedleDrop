@@ -151,8 +151,21 @@ async function refreshStatus() {
     phase.value = 'unconfigured'
     return
   }
+  githubEnabled.value = !!status.github
   if (!status.setupDone) phase.value = 'setup'
-  else if (!status.authed) phase.value = 'login'
+  else if (!status.authed) {
+    phase.value = 'login'
+    const ghErr = new URLSearchParams(location.search).get('gh_error')
+    if (ghErr) {
+      ghError.value =
+        ghErr === 'not_allowed'
+          ? '该 GitHub 账号不在允许名单里'
+          : ghErr === 'not_configured'
+            ? 'GitHub 登录尚未配置完整'
+            : 'GitHub 登录失败，请重试或用密码登录'
+      history.replaceState(null, '', location.pathname)
+    }
+  }
   else {
     phase.value = 'ready'
     await loadAll()
@@ -220,6 +233,7 @@ async function loadAll() {
   void loadNeAccounts()
   void loadMeting()
   void loadUmami()
+  void loadGithub()
 }
 
 async function doSetup() {
@@ -559,6 +573,40 @@ async function testMeting() {
   }
 }
 
+const githubEnabled = ref(false)
+const ghError = ref('')
+const ghClientId = ref('')
+const ghClientSecret = ref('')
+const ghAdminLogin = ref('')
+const ghHasId = ref(false)
+const ghHasSecret = ref(false)
+const ghConfigured = ref(false)
+const ghCallbackUrl = `${location.origin}/api/admin/github/callback`
+async function loadGithub() {
+  const s = await adminApi.githubStatus().catch(() => null)
+  if (s) {
+    ghHasId.value = s.hasClientId
+    ghHasSecret.value = s.hasClientSecret
+    ghAdminLogin.value = s.adminLogin
+    ghConfigured.value = s.configured
+  }
+}
+async function saveGithub() {
+  await run(async () => {
+    await adminApi.githubSave({
+      clientId: ghClientId.value.trim() || undefined,
+      clientSecret: ghClientSecret.value.trim() || undefined,
+      adminLogin: ghAdminLogin.value.trim() || undefined,
+    })
+    if (ghClientId.value.trim()) ghHasId.value = true
+    if (ghClientSecret.value.trim()) ghHasSecret.value = true
+    ghConfigured.value = ghHasId.value && ghHasSecret.value && !!ghAdminLogin.value.trim()
+    if (ghConfigured.value) githubEnabled.value = true
+    ghClientId.value = ''
+    ghClientSecret.value = ''
+  }, 'GitHub 登录已保存')
+}
+
 const umamiUser = ref('')
 const umamiPass = ref('')
 const umamiKey = ref('')
@@ -675,8 +723,13 @@ onMounted(() => {
 
       <form v-else-if="phase === 'login'" class="auth-card" @submit.prevent="doLogin">
         <h3>管理员登录</h3>
+        <p v-if="ghError" class="banner error">{{ ghError }}</p>
         <label>密码<input v-model="password" type="password" autocomplete="current-password" required placeholder="管理员密码" /></label>
         <button type="submit" class="primary auth-submit" :disabled="busy">登录</button>
+        <template v-if="githubEnabled">
+          <p class="auth-or">或</p>
+          <a class="gh-login" href="/api/admin/github/login">用 GitHub 登录</a>
+        </template>
       </form>
     </div>
 
@@ -930,6 +983,22 @@ onMounted(() => {
           </div>
           <p v-if="umamiResult" class="hint">{{ umamiResult }}</p>
         </div>
+
+        <!-- GitHub OAuth login (single allowed account) -->
+        <div class="card ne-account">
+          <h3 class="ne-title"><span class="dot" :class="{ on: ghConfigured }"></span>GitHub 登录</h3>
+          <p class="hint">除密码外，可用 GitHub 账号登录后台，只允许下面填的这一个账号。先去 GitHub → Settings → Developer settings → OAuth Apps 新建一个应用，回调地址填 <code>{{ ghCallbackUrl }}</code>，拿到 Client ID 与 Client Secret 后填到这里保存。密钥只存服务器。</p>
+          <div class="row">
+            <input v-model="ghClientId" class="grow" autocomplete="off" :placeholder="ghHasId ? 'Client ID 已保存（留空不改）' : 'OAuth App 的 Client ID'" />
+          </div>
+          <div class="row">
+            <input v-model="ghClientSecret" class="grow" type="password" autocomplete="off" :placeholder="ghHasSecret ? 'Client Secret 已保存（留空不改）' : 'OAuth App 的 Client Secret'" />
+          </div>
+          <div class="row">
+            <input v-model="ghAdminLogin" class="grow" autocomplete="off" placeholder="允许登录的 GitHub 用户名（如 cuijianzhuang）" />
+            <button class="primary" @click="saveGithub">保存</button>
+          </div>
+        </div>
       </div>
       </div>
 
@@ -1106,6 +1175,13 @@ button.block { width: 100%; }
 .auth-card h3 { font-size: 17px; font-weight: 700; margin-bottom: 6px; }
 .auth-text { color: #9a9aa5; font-size: 13px; margin-bottom: 16px; line-height: 1.6; }
 .auth-card label { margin-bottom: 15px; }
+.auth-or { text-align: center; color: #8f8a84; font-size: 12px; margin: 14px 0 8px; }
+.gh-login {
+  display: block; text-align: center; text-decoration: none;
+  background: #26221f; color: #ececf0; border: 1px solid rgba(255, 255, 255, 0.13);
+  border-radius: 10px; padding: 9px 15px; font-weight: 600;
+}
+.gh-login:hover { background: #332d29; }
 .auth-submit { width: 100%; padding: 11px; font-size: 15px; border-radius: 12px; margin-top: 2px; }
 .auth-loading { text-align: center; color: #9a9aa5; padding: 30px; }
 .auth-wrap .banner { margin-bottom: 12px; }
