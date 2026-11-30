@@ -178,11 +178,29 @@ async function refreshStatus() {
   }
 }
 
+// --- album sidebar search (title / artist substring) ---
+const albumQuery = ref('')
+const filteredAlbums = computed(() => {
+  const albums = draft.value?.albums ?? []
+  const q = albumQuery.value.trim().toLowerCase()
+  if (!q) return albums
+  return albums.filter((a) => `${a.title ?? ''} ${a.artist ?? ''}`.toLowerCase().includes(q))
+})
+// The import card is an occasional tool — collapsed by default so
+// it stops pushing the library down; a fetched preview reopens it.
+const importOpen = ref(false)
+
 // --- album list drag reorder (writes back the sort field) ---
 const dragAlbumId = ref<string | null>(null)
 const dragOverAlbumId = ref<string | null>(null)
 
 function onAlbumDragStart(event: DragEvent, album: DraftAlbum) {
+  // Reordering a filtered subset would scramble the full list's
+  // sort values — drag is paused while a search is active.
+  if (albumQuery.value.trim()) {
+    event.preventDefault()
+    return
+  }
   dragAlbumId.value = album.id
   if (event.dataTransfer) {
     event.dataTransfer.effectAllowed = 'move'
@@ -757,9 +775,17 @@ onMounted(() => {
       <p v-if="error" class="banner error">{{ error }}</p>
       <p v-if="notice" class="banner notice">{{ notice }}</p>
 
-      <!-- NetEase import -->
-      <div v-if="tab === 'library'" class="card ne-import">
-        <div class="row ne-head"><h3 class="ne-title">在线导入</h3><span class="spacer"></span><span class="hint">导入为草稿，发布后才上线</span></div>
+      <!-- Library tab: fixed-height column; import collapses away,
+           the sidebar and the editor scroll independently. -->
+      <div v-if="tab === 'library'" class="library-tab">
+      <div class="card ne-import">
+        <div class="row ne-head">
+          <h3 class="ne-title">在线导入</h3>
+          <span class="spacer"></span>
+          <span class="hint">导入为草稿，发布后才上线</span>
+          <button class="ghost import-toggle" @click="importOpen = !importOpen">{{ importOpen || nePreview || neSourcePreview ? '收起' : '展开' }}</button>
+        </div>
+        <template v-if="importOpen || nePreview || neSourcePreview">
         <div class="row">
           <input v-model="neLink" class="grow" placeholder="粘贴歌单 / 专辑链接或 ID" />
           <AdminSelect
@@ -799,20 +825,23 @@ onMounted(() => {
           </div>
           <button class="primary" @click="importNeSourcePreview">导入为草稿专辑</button>
         </div>
+        </template>
       </div>
 
-      <!-- Library tab -->
-      <div v-if="tab === 'library'" class="admin-library">
+      <div class="admin-library">
         <aside class="admin-albums card">
-          <div class="albums-head"><span>专辑</span><span class="hint">{{ draft.albums.length }} 张 · 拖动排序</span></div>
-          <button class="primary block" @click="newAlbum">+ 新建专辑</button>
-          <button class="block" :disabled="syncBusy" @click="syncAllSources">同步全部在线专辑</button>
+          <div class="albums-head"><span>专辑</span><span class="hint">{{ albumQuery.trim() ? `${filteredAlbums.length} / ${draft.albums.length} 张` : `${draft.albums.length} 张 · 拖动排序` }}</span></div>
+          <div class="row albums-tools">
+            <input v-model="albumQuery" class="grow" placeholder="搜索标题 / 艺人" />
+            <button class="primary" @click="newAlbum">+ 新建</button>
+          </div>
+          <button class="block sync-all" :disabled="syncBusy" @click="syncAllSources">同步全部在线专辑</button>
           <button
-            v-for="album in draft.albums"
+            v-for="album in filteredAlbums"
             :key="album.id"
             class="admin-album-item"
             :class="{ active: album.id === selectedId, dragging: dragAlbumId === album.id, 'drag-over': dragOverAlbumId === album.id }"
-            draggable="true"
+            :draggable="!albumQuery.trim()"
             @click="selectedId = album.id"
             @dragstart="onAlbumDragStart($event, album)"
             @dragover="onAlbumDragOver($event, album)"
@@ -828,6 +857,7 @@ onMounted(() => {
             </span>
           </button>
           <p v-if="!draft.albums.length" class="hint pad">暂无专辑，点上面新建。</p>
+          <p v-else-if="!filteredAlbums.length" class="hint pad">没有匹配「{{ albumQuery.trim() }}」的专辑。</p>
         </aside>
 
         <section v-if="selected" class="admin-editor card">
@@ -846,6 +876,10 @@ onMounted(() => {
                 <span v-else-if="selected.id.startsWith('netease-')" class="chip">网易云</span>
                 <button v-if="sourceChip(selected)" class="ghost chip-btn" :disabled="syncBusy" @click="syncSelected">立即同步</button>
               </p>
+            </div>
+            <div class="editor-actions">
+              <button class="danger-outline" @click="removeAlbum">删除专辑</button>
+              <button class="primary" :disabled="busy" @click="saveAlbum">保存专辑</button>
             </div>
           </div>
           <div class="admin-fields">
@@ -892,11 +926,10 @@ onMounted(() => {
           <div class="admin-actions">
             <button @click="addTrack">+ 加曲目</button>
             <span class="spacer"></span>
-            <button class="danger-outline" @click="removeAlbum">删除专辑</button>
-            <button class="primary" :disabled="busy" @click="saveAlbum">保存专辑</button>
+            <span class="hint">保存只写草稿；到「发布」页签发布后前台才更新。</span>
           </div>
-          <p class="hint">保存只写草稿；到「发布」页签发布后前台才更新。</p>
         </section>
+      </div>
       </div>
 
       <!-- Config tab -->
@@ -1252,13 +1285,33 @@ button.block { width: 100%; }
 .admin > .card { max-width: 1440px; margin: 0 auto; box-sizing: border-box; }
 
 /* ---------- library ---------- */
-.admin-library { max-width: 1440px; margin: 0 auto; display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; align-items: start; }
+/* The library tab owns the viewport below the header: the tab is
+   a fixed-height column, the import card collapses into it, and
+   the sidebar / editor scroll independently instead of dragging
+   the whole console page along. */
+.library-tab {
+  max-width: 1440px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - 152px);
+  min-height: 320px;
+}
+.library-tab .ne-import { max-width: none; margin: 0 0 16px; flex: none; }
+.admin-library { flex: 1; min-height: 0; display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; align-items: stretch; }
 .admin-albums {
-  position: sticky;
-  top: 96px;
-  max-height: calc(100vh - 122px);
   overflow-y: auto;
   display: flex; flex-direction: column; gap: 7px; padding: 14px;
+  min-height: 0;
+}
+.albums-tools input { margin-top: 0; }
+.sync-all { padding: 6px 10px; font-size: 13px; }
+.import-toggle { padding: 4px 10px; font-size: 13px; }
+@media (max-width: 860px) {
+  .library-tab { height: auto; }
+  .admin-library { grid-template-columns: 1fr; }
+  .admin-albums { max-height: 46vh; }
+  .admin-editor { overflow: visible; }
 }
 .admin-album-item {
   display: flex; gap: 11px; align-items: center; text-align: left;
@@ -1273,8 +1326,22 @@ button.block { width: 100%; }
 .admin-album-item img { width: 42px; height: 42px; object-fit: cover; border-radius: 8px; flex: none; box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4); }
 .album-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .admin-album-item small { display: block; color: #8f8a84; margin-top: 2px; }
-.admin-editor { min-width: 0; }
-.editor-head { display: flex; gap: 14px; align-items: center; margin-bottom: 18px; }
+.admin-editor { min-width: 0; min-height: 0; overflow-y: auto; }
+/* The editor head doubles as the action toolbar: it bleeds to the
+   card edges and sticks while the form / tracks scroll under it,
+   so 保存 / 删除 are always one click away. */
+.editor-head {
+  position: sticky;
+  top: -22px;
+  z-index: 3;
+  display: flex; gap: 14px; align-items: center;
+  margin: -22px -22px 18px;
+  padding: 16px 22px 12px;
+  background: rgba(18, 16, 15, 0.97);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 16px 16px 0 0;
+}
+.editor-actions { margin-left: auto; display: flex; gap: 8px; flex: none; align-items: center; }
 .editor-cover { width: 56px; height: 56px; object-fit: cover; border-radius: 10px; box-shadow: 0 8px 18px rgba(0, 0, 0, 0.45); }
 .editor-head h3 { font-size: 17px; font-weight: 700; }
 .admin-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
