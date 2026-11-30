@@ -21,25 +21,25 @@
   <div v-if="!isAdmin" class="footer fixed z-10 bottom-0 left-0 right-0 public-ui">
     <div class="flex justify-end w-full px-4 items-center">
       <template v-if="siteStore.hasStats">
-        <p class="text-sm footer-item flex items-center">
+        <p class="footer-item flex items-center">
           <span class="online-dot"></span>
           Listening: {{ statsLoading ? '-' : (typeof activeUsers === 'number' ? activeUsers + 1 : activeUsers) }}
         </p>
-        <p class="text-sm footer-item">|</p>
-        <p class="text-sm footer-item">Today: {{ statsLoading ? '-' : (typeof todayVisitors === 'number' ? Math.max(todayVisitors, 1) : todayVisitors) }}</p>
-        <p class="text-sm footer-item">|</p>
-        <p class="text-sm footer-item">History: {{ statsLoading ? '-' : totalVisitors }}</p>
-        <p class="text-sm footer-item">|</p>
+        <p class="footer-item sep">|</p>
+        <p class="footer-item">Today: {{ statsLoading ? '-' : (typeof todayVisitors === 'number' ? Math.max(todayVisitors, 1) : todayVisitors) }}</p>
+        <p class="footer-item sep">|</p>
+        <p class="footer-item">History: {{ statsLoading ? '-' : totalVisitors }}</p>
+        <p class="footer-item sep">|</p>
       </template>
-      <p v-if="siteStore.config.authorName" class="text-sm footer-item">
+      <p v-if="siteStore.config.authorName" class="footer-item">
         <a v-if="siteStore.config.authorUrl" :href="siteStore.config.authorUrl" target="_blank" class="github-link">crafted by {{ siteStore.config.authorName }}</a>
         <span v-else>crafted by {{ siteStore.config.authorName }}</span>
       </p>
-      <p v-if="siteStore.config.authorName" class="text-sm footer-item">|</p>
-      <p class="text-sm footer-item">🌸 & ☕</p>
-      <p class="text-sm footer-item">|</p>
-      <p class="text-sm footer-item"><router-link to="/about" class="github-link">about</router-link></p>
-      <p v-if="siteStore.config.neteaseEnabled" class="text-sm footer-item"><router-link to="/netease" class="github-link">音乐搜索</router-link></p>
+      <p v-if="siteStore.config.authorName" class="footer-item">|</p>
+      <p class="footer-item">🌸 & ☕</p>
+      <p class="footer-item sep">|</p>
+      <p class="footer-item"><router-link to="/about" class="github-link">about</router-link></p>
+      <p v-if="siteStore.config.neteaseEnabled" class="footer-item"><router-link to="/netease" class="github-link">音乐搜索</router-link></p>
     </div>
   </div>
 
@@ -226,7 +226,7 @@ body.ipod-mode .title-container {
   top: 120px; /* Same height as the title container */
   left: 30px;
   right: 30px;
-  bottom: 60px; /* Leave space for the footer */
+  bottom: 48px; /* Leave space for the footer */
   overflow-y: auto;
   overflow-x: hidden;
   padding: 0;
@@ -242,21 +242,22 @@ body.ipod-mode .title-container {
   bottom: 0;
   left: 0;
   right: 0;
-  padding: 0 60px;
-  height: 60px;
+  padding: 0 28px;
+  height: 40px;
   width: 100%;
   display: flex;
   align-items: center;
-  color: #bbb;
-  font-size: 12px;
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 11.5px;
   z-index: 1000; /* Ensure it's on the top layer */
   box-sizing: border-box;
 }
 
 .footer-item {
-  margin-left: 8px;
+  margin-left: 6px;
   white-space: nowrap;
 }
+.footer-item.sep { opacity: 0.35; margin-left: 6px; }
 
 .online-dot {
   width: 5px;
@@ -269,7 +270,7 @@ body.ipod-mode .title-container {
 }
 
 .github-link {
-  color: #bbb;
+  color: inherit;
   text-decoration: underline;
   transition: color 0.2s ease;
 }
@@ -300,12 +301,12 @@ body.ipod-mode .title-container {
     top: 80px; /* Same height as the mobile title container */
     left: 30px;
     right: 30px;
-    bottom: 50px; /* Leave space for the mobile footer */
+    bottom: 44px; /* Leave space for the mobile footer */
   }
   
   /* Mobile footer styles */
   .footer {
-    height: 50px;
+    height: 38px;
     padding: 0 15px;
   }
   
