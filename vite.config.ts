@@ -25,6 +25,14 @@ export default defineConfig({
         ],
       },
       workbox: {
+        // Take over as soon as a new worker is installed, and drop the
+        // caches previous versions created. Without cleanupOutdatedCaches
+        // a stale runtime cache survives upgrades — that is how a single
+        // failed request stayed cached as a 5xx and kept being replayed
+        // long after the bug that produced it was fixed.
+        skipWaiting: true,
+        clientsClaim: true,
+        cleanupOutdatedCaches: true,
         globPatterns: ['**/*.{js,css,html,svg,woff2,png}'],
         // The two self-hosted Noto Serif SC faces (GB2312 subsets,
         // ~1.4 MB each) stay out of the precache; they runtime-cache
