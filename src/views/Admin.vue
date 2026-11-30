@@ -4,6 +4,7 @@
 // Auth is password-only (the owner dropped the TOTP second factor);
 // the Worker keeps a per-IP login rate limit.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import QRCode from 'qrcode'
 import {
   adminApi,
@@ -27,6 +28,7 @@ import { getSiteConfig, resolveMediaUrl } from '../config/site'
 type Phase = 'loading' | 'unconfigured' | 'setup' | 'login' | 'ready'
 type Tab = 'library' | 'config' | 'publish'
 
+const route = useRoute()
 const phase = ref<Phase>('loading')
 const tab = ref<Tab>('library')
 const error = ref('')
@@ -155,7 +157,12 @@ async function refreshStatus() {
   if (!status.setupDone) phase.value = 'setup'
   else if (!status.authed) {
     phase.value = 'login'
-    const ghErr = new URLSearchParams(location.search).get('gh_error')
+    // The callback bounces back with ?gh_error=<reason>. Read it from
+    // the router target too, because a redirect may have moved the
+    // query onto /admin before this component mounts.
+    const ghErr =
+      new URLSearchParams(location.search).get('gh_error') ||
+      (typeof route.query.gh_error === 'string' ? route.query.gh_error : '')
     if (ghErr) {
       ghError.value =
         ghErr === 'not_allowed'
@@ -166,9 +173,13 @@ async function refreshStatus() {
               ? 'GitHub 说 Client Secret 与这个 App 不配对：到该 OAuth App 页重新复制 Secret（或重新生成一个）填回后台的 GitHub 卡'
               : ghErr === 'token:bad_verification_code'
                 ? '授权码已过期或已用过：重新点一次「用 GitHub 登录」，在 GitHub 授权后不要停留'
-                : ghErr.startsWith('token:')
-                  ? `GitHub 换码失败（${ghErr.slice(6)}），请重试或用密码登录`
-                  : 'GitHub 登录失败，请重试或用密码登录'
+                : ghErr === 'state'
+                  ? 'OAuth 校验状态丢失或不匹配：常见于同一账号在多个标签页同时登录、或在 GitHub 授权页停留超过 10 分钟。关掉其它后台标签页后重试。'
+                  : ghErr.startsWith('token:')
+                    ? `GitHub 换码失败（${ghErr.slice(6)}），请重试或用密码登录`
+                    : 'GitHub 登录失败，请重试或用密码登录'
+      // Strip the query without a history entry, and without dropping
+      // the path the rest of the page relies on.
       history.replaceState(null, '', location.pathname)
     }
   }

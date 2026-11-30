@@ -73,7 +73,15 @@ function corsHeaders(request: Request): Record<string, string> {
 function json(request: Request, body: unknown, status = 200, extra: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { 'Content-Type': 'application/json', ...corsHeaders(request), ...extra },
+    headers: {
+      'Content-Type': 'application/json',
+      // API answers depend on the session cookie and are frequently
+      // state-changing; no cache (browser, service worker or edge)
+      // may hold on to them.
+      'Cache-Control': 'no-store',
+      ...corsHeaders(request),
+      ...extra,
+    },
   })
 }
 
@@ -245,7 +253,14 @@ function githubStateCookie(state: string, maxAge: number): string {
 
 async function handleGithubLogin(request: Request, env: Env): Promise<Response> {
   const cfg = await getGithubConfig(env)
-  if (!cfg) return new Response('github login is not configured', { status: 404 })
+  if (!cfg) {
+    return new Response('github login is not configured', {
+      status: 404,
+      // Don't let a "not configured" answer stick around once the
+      // owner fills the credentials in.
+      headers: { 'Cache-Control': 'no-store' },
+    })
+  }
   const state = bytesToHex(crypto.getRandomValues(new Uint8Array(16)))
   // The state lives server-side: a cookie-only check proved fragile
   // in the wild — browsers can drop the cookie across the cross-site
@@ -262,6 +277,10 @@ async function handleGithubLogin(request: Request, env: Env): Promise<Response> 
   authorize.searchParams.set('scope', 'read:user')
   authorize.searchParams.set('state', state)
   const headers = new Headers({ Location: authorize.toString() })
+  // A redirect that carries a one-time state must never be cached:
+  // a replayed copy sends the browser back to GitHub with a state
+  // the server has already rotated away.
+  headers.set('Cache-Control', 'no-store')
   headers.append('Set-Cookie', githubStateCookie(state, 600))
   return new Response(null, { status: 302, headers })
 }
@@ -271,6 +290,11 @@ async function handleGithubCallback(request: Request, env: Env): Promise<Respons
   const fail = async (reason: string, detail = ''): Promise<Response> => {
     await audit(env, 'admin.login_github_failed', detail || reason)
     const headers = new Headers({ Location: `/admin?gh_error=${encodeURIComponent(reason)}` })
+    // Keep the failure out of every cache. A stored copy would be
+    // replayed while the query string still matched, so the user got
+    // bounced to the same stale error (or to '/' once the cached
+    // body was a redirect) on every retry.
+    headers.set('Cache-Control', 'no-store')
     headers.append('Set-Cookie', githubStateCookie('', 0))
     return new Response(null, { status: 302, headers })
   }
@@ -328,6 +352,9 @@ async function handleGithubCallback(request: Request, env: Env): Promise<Respons
   if (!login || !githubLoginAllowed(cfg.adminLogin, login)) return fail('not_allowed', login || 'unknown')
   await audit(env, 'admin.login_github', login)
   const headers = new Headers({ Location: '/admin' })
+  // This response sets the session cookie: caching it would hand the
+  // session to whoever the cache is served to next.
+  headers.set('Cache-Control', 'no-store')
   headers.append('Set-Cookie', sessionCookieHeader(await issueSession(env), SESSION_TTL_SECONDS))
   headers.append('Set-Cookie', githubStateCookie('', 0))
   return new Response(null, { status: 302, headers })
