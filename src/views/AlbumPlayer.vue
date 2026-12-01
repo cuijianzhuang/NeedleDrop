@@ -1636,20 +1636,16 @@ onUnmounted(() => {
   flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  /* One console plate exactly as wide as the stage above it
-     (725px): the five clusters spread edge to edge, so the deck
-     reads as part of the player instead of a wider gray toolbar
-     floating under it. The clusters' old 15px side margins are
-     gone — space-between does the distributing. */
+  /* Aligned to the stage above (725px) with the five clusters
+     spread edge to edge — but NO backing plate: the clusters
+     float on the backdrop like the reference deck, so the
+     rotated cover's corner can dip into the gaps and the blurred
+     backdrop shows through instead of hitting a solid bar. */
   width: 725px;
   max-width: 94vw;
   gap: 8px 12px;
-  padding: 12px 18px;
-  margin-top: 24px;
-  border-radius: 14px;
-  background: linear-gradient(180deg, #262521, #1c1b18);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  padding: 0;
+  margin-top: 28px;
   box-sizing: border-box;
   position: relative; /* Provide a reference point for absolutely positioned inner elements */
   min-height: 60px; /* Ensure height is sufficient to contain the info container */
@@ -1752,11 +1748,11 @@ onUnmounted(() => {
   gap: 10px;
   height: 60px;
   margin: 0;
-  padding: 0 2px;
+  padding: 0 14px;
   box-sizing: border-box;
-  /* The deck plate behind the whole row is the volume cluster's
-     plate now too — a second private box read as a stray tile. */
-  background: transparent;
+  border-radius: 5px;
+  background: #232323;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.75), inset 0 -1px 0 rgba(255, 255, 255, 0.08), 0 1px 3px rgba(0, 0, 0, 0.4);
   color: #e8e2d4;
 }
 .volume-icon {
@@ -1917,7 +1913,7 @@ onUnmounted(() => {
     transform: scale(0.9);
     width: 90%;  /* Adjust width to fit mobile */
     justify-content: center;  /* Center inner elements */
-    padding: 10px 8px;  /* A breath of plate shows at the edges */
+    padding: 10px 0;  /* Remove left/right padding */
     box-sizing: border-box;  /* Ensure padding is included in total width */
     max-width: 500px;  /* Limit max width */
     left: 0;  /* Reset potential positioning */
