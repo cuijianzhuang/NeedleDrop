@@ -40,6 +40,7 @@
       <p class="footer-item sep">|</p>
       <p class="footer-item"><router-link to="/about" class="github-link">about</router-link></p>
       <p v-if="siteStore.config.neteaseEnabled" class="footer-item"><router-link to="/netease" class="github-link">音乐搜索</router-link></p>
+      <p class="footer-item"><router-link to="/admin" class="github-link">管理</router-link></p>
     </div>
   </div>
 
