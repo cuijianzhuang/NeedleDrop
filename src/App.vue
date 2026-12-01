@@ -19,28 +19,48 @@
   
   <!-- Footer area - fixed at the bottom -->
   <div v-if="!isAdmin" class="footer public-ui">
-    <div class="flex items-center">
+    <div class="flex items-center footer-row">
       <template v-if="siteStore.hasStats">
-        <p class="footer-item f-stats flex items-center">
+        <p class="footer-item f-stats footer-stat">
           <span class="online-dot"></span>
-          Listening: {{ statsLoading ? '-' : (typeof activeUsers === 'number' ? activeUsers + 1 : activeUsers) }}
+          <span class="stat-label">LISTENING</span>
+          <span class="stat-value">{{ statsLoading ? '–' : (typeof activeUsers === 'number' ? activeUsers + 1 : activeUsers) }}</span>
         </p>
-        <p class="footer-item sep f-stats">|</p>
-        <p class="footer-item f-stats">Today: {{ statsLoading ? '-' : (typeof todayVisitors === 'number' ? Math.max(todayVisitors, 1) : todayVisitors) }}</p>
-        <p class="footer-item sep f-stats">|</p>
-        <p class="footer-item f-stats">History: {{ statsLoading ? '-' : totalVisitors }}</p>
-        <p class="footer-item sep f-stats">|</p>
+        <span class="footer-sep f-stats" aria-hidden="true"></span>
+        <p class="footer-item f-stats footer-stat">
+          <span class="stat-label">TODAY</span>
+          <span class="stat-value">{{ statsLoading ? '–' : (typeof todayVisitors === 'number' ? Math.max(todayVisitors, 1) : todayVisitors) }}</span>
+        </p>
+        <span class="footer-sep f-stats" aria-hidden="true"></span>
+        <p class="footer-item f-stats footer-stat">
+          <span class="stat-label">TOTAL</span>
+          <span class="stat-value">{{ statsLoading ? '–' : totalVisitors }}</span>
+        </p>
       </template>
-      <p v-if="siteStore.config.authorName" class="footer-item">
-        <a v-if="siteStore.config.authorUrl" :href="siteStore.config.authorUrl" target="_blank" class="github-link">crafted by {{ siteStore.config.authorName }}</a>
-        <span v-else>crafted by {{ siteStore.config.authorName }}</span>
+      <!-- One divider before the credit, and one before the links: the
+           stats template no longer emits a trailing one, otherwise two
+           separators ended up adjacent with a wide gap between them. -->
+      <span
+        v-if="siteStore.hasStats && siteStore.config.authorName"
+        class="footer-sep f-stats"
+        aria-hidden="true"
+      ></span>
+      <p v-if="siteStore.config.authorName" class="footer-item footer-credit">
+        <a
+          v-if="siteStore.config.authorUrl"
+          :href="siteStore.config.authorUrl"
+          target="_blank"
+          rel="noopener"
+          class="footer-credit-link"
+        ><span class="credit-by">crafted by</span> {{ siteStore.config.authorName }}</a>
+        <span v-else><span class="credit-by">crafted by</span> {{ siteStore.config.authorName }}</span>
       </p>
-      <p v-if="siteStore.config.authorName" class="footer-item f-flower">|</p>
-      <p class="footer-item f-flower">🌸 & ☕</p>
-      <p class="footer-item sep">|</p>
-      <p class="footer-item"><router-link to="/about" class="github-link">about</router-link></p>
-      <p v-if="siteStore.config.neteaseEnabled" class="footer-item"><router-link to="/netease" class="github-link">音乐搜索</router-link></p>
-      <p class="footer-item"><router-link to="/admin" class="github-link">管理</router-link></p>
+      <span v-if="siteStore.config.authorName" class="footer-sep f-flower" aria-hidden="true"></span>
+      <nav class="footer-nav">
+        <router-link to="/about" class="footer-link">about</router-link>
+        <router-link v-if="siteStore.config.neteaseEnabled" to="/netease" class="footer-link">音乐搜索</router-link>
+        <router-link to="/admin" class="footer-link">管理</router-link>
+      </nav>
     </div>
   </div>
 
@@ -291,27 +311,117 @@ body.ipod-mode .title-container {
   border: 1px solid rgba(255, 255, 255, 0.09);
   border-radius: 999px;
   backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   overflow: hidden;
   opacity: 0.82;
-  transition: opacity 0.25s ease;
+  transition: opacity 0.25s ease, border-color 0.25s ease, background 0.25s ease;
+  /* A hairline highlight along the top edge reads as glass rather
+     than a flat grey pill. */
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 4px 16px rgba(0, 0, 0, 0.35);
 }
-.footer:hover { opacity: 1; }
-.footer-item:first-child { margin-left: 0; }
+.footer:hover {
+  opacity: 1;
+  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(14, 14, 17, 0.72);
+}
+
+.footer-row { gap: 0; }
 
 .footer-item {
-  margin-left: 6px;
   white-space: nowrap;
+  margin-left: 8px;
 }
-.footer-item.sep { opacity: 0.35; margin-left: 6px; }
+.footer-row > .footer-item:first-child { margin-left: 0; }
 
+/* Divider: a soft vertical gradient instead of a literal "|", which
+   looked like stray text at this size. */
+.footer-sep {
+  display: inline-block;
+  width: 1px;
+  height: 12px;
+  margin: 0 9px;
+  background: linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0),
+    rgba(255, 255, 255, 0.22),
+    rgba(255, 255, 255, 0)
+  );
+  flex: none;
+}
+
+/* Stats read as label-over-value pairs: the all-caps micro label at
+   9px with wide tracking, the figure slightly brighter. */
+.footer-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 0;
+}
+.stat-label {
+  font-size: 8.5px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.42);
+}
+.stat-value {
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.footer-credit { color: rgba(255, 255, 255, 0.58); }
+
+/* The credit reads as one quiet phrase: "crafted by" recedes, the
+   author's name carries the weight. No underline — at this size it
+   clashed with the clean (underline-free) nav links beside it. */
+.footer-credit-link {
+  color: rgba(255, 255, 255, 0.82);
+  text-decoration: none;
+  transition: color 0.18s ease;
+}
+.footer-credit-link:hover { color: #fff; }
+.credit-by { color: rgba(255, 255, 255, 0.44); }
+
+/* Links sit together with a shared hit area; underline only on
+   hover so the capsule stays calm at rest. */
+.footer-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 4px;
+}
+.footer-link {
+  color: rgba(255, 255, 255, 0.66);
+  text-decoration: none;
+  padding: 3px 7px;
+  border-radius: 999px;
+  transition: color 0.18s ease, background 0.18s ease;
+}
+.footer-link:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* Slow, low-contrast pulse: alive without drawing the eye. */
 .online-dot {
   width: 5px;
   height: 5px;
   background-color: #4CAF50; /* Green */
   border-radius: 50%;
   display: inline-block;
-  align-self: center;
-  margin-right: 8px;
+  flex: none;
+  margin-right: 1px;
+  box-shadow: 0 0 0 0 rgba(76, 175, 80, 0.55);
+  animation: online-pulse 2.6s ease-out infinite;
+}
+@keyframes online-pulse {
+  0%   { box-shadow: 0 0 0 0 rgba(76, 175, 80, 0.5); }
+  70%  { box-shadow: 0 0 0 5px rgba(76, 175, 80, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(76, 175, 80, 0); }
+}
+/* Respect users who asked the OS to tone motion down. */
+@media (prefers-reduced-motion: reduce) {
+  .online-dot { animation: none; }
 }
 
 .github-link {
@@ -354,43 +464,72 @@ body.ipod-mode .title-container {
     right: 10px;
     bottom: 10px;
     height: 32px;
-    padding: 0 11px;
+    padding: 0 10px;
+    /* The desktop cap (100vw - 32px) assumed 16px side margins; the
+       phone uses 10px on the right but the capsule still started at
+       32px from the edge, so the trailing links ran off-screen and
+       overflow:hidden clipped them. Reserve the real margins. */
+    max-width: calc(100vw - 20px);
   }
 
-  /* The full chain (stats trio + credit + flower + links) is
-     ~600px: on a phone it clipped the trailing links. Mobile
-     keeps the credit and the links, drops stats and the flower. */
+  /* The full chain (stats trio + credit + links) is ~600px: on a
+     phone it clipped the trailing links. Mobile keeps the credit
+     and the links, drops stats and the divider before them. */
   .f-stats, .f-flower { display: none; }
-  
+
   .footer-item {
     font-size: 10px;
-    margin-left: 5px;
+    margin-left: 0;
   }
-  
+
+  .footer-link {
+    font-size: 10px;
+    padding: 2px 5px;
+  }
+  .footer-nav { gap: 0; margin-left: 2px; }
+
   .online-dot {
     width: 6px;
     height: 6px;
-    margin-right: 3px;
+    margin-right: 1px;
   }
-  
+
   /* Adjust layout on very small screens */
   @media (max-width: 480px) {
-    .footer .flex {
+    .footer .footer-row {
       flex-direction: row;
       justify-content: flex-end;
       align-items: center;
       height: 100%;
+      /* Let the row shrink inside the capsule instead of pushing the
+         last link past the rounded edge. */
+      min-width: 0;
+      max-width: 100%;
     }
-    
+
+    /* The credit is the part that gives way on a narrow phone: clip it
+       to an ellipsis rather than truncating the whole capsule. */
+    .footer-credit {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .footer-nav { flex: none; }
+
     .footer-item {
       font-size: 9px;
-      margin-left: 3px;
+      margin-left: 0;
     }
-    
+
+    .footer-link {
+      font-size: 9px;
+      padding: 2px 4px;
+    }
+
     .online-dot {
       width: 5px;
       height: 5px;
-      margin-right: 2px;
+      margin-right: 1px;
     }
   }
 }
