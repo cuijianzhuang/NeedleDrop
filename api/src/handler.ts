@@ -450,6 +450,56 @@ async function publishSnapshots(env: Env, note: string): Promise<number> {
   return row?.id ?? 0
 }
 
+export interface PublishState {
+  published: boolean
+  albumChanges: number
+  configChanges: number
+  totalChanges: number
+  lastVersion: { id: number; note: string; created_at: string } | null
+}
+
+/** Draft-vs-published diff, powering the console's publish status
+ *  bar: the frontend only ever serves the published snapshots, so
+ *  "did my edit go live?" needs this explicit answer. Albums are
+ *  compared per id through the same builder publish uses; config
+ *  per public key. */
+export async function computePublishState(env: Env): Promise<PublishState> {
+  const draftLibrary = (await buildLibrarySnapshot(env)) as { albums?: Record<string, unknown>[] }
+  const draftConfig = await readPublicConfig(env)
+  const libObj = await env.MEDIA.get(LIBRARY_SNAPSHOT_KEY)
+  const pubLibrary = libObj
+    ? (((await libObj.json().catch(() => null)) as { albums?: Record<string, unknown>[] } | null) ?? null)
+    : null
+  const cfgObj = await env.MEDIA.get(CONFIG_SNAPSHOT_KEY)
+  const pubConfig = cfgObj
+    ? (((await cfgObj.json().catch(() => null)) as Record<string, string> | null) ?? null)
+    : null
+
+  const byId = (albums: Record<string, unknown>[] = []) =>
+    new Map(albums.map((a) => [String(a.id), JSON.stringify(a)]))
+  const draftAlbums = byId(draftLibrary.albums)
+  const pubAlbums = byId(pubLibrary?.albums)
+  let albumChanges = 0
+  for (const [id, json] of draftAlbums) if (pubAlbums.get(id) !== json) albumChanges++
+  for (const id of pubAlbums.keys()) if (!draftAlbums.has(id)) albumChanges++
+
+  const keys = new Set([...Object.keys(draftConfig), ...Object.keys(pubConfig ?? {})])
+  let configChanges = 0
+  for (const k of keys) if (draftConfig[k] !== pubConfig?.[k]) configChanges++
+
+  const lastVersion = await env.DB.prepare(
+    'SELECT id, note, created_at FROM publish_versions ORDER BY id DESC LIMIT 1',
+  ).first<{ id: number; note: string; created_at: string }>().catch(() => null)
+
+  return {
+    published: !!pubLibrary,
+    albumChanges,
+    configChanges,
+    totalChanges: albumChanges + configChanges,
+    lastVersion: lastVersion ?? null,
+  }
+}
+
 // --------------------------------------------------------- snapshots
 
 async function serveSnapshot(request: Request, env: Env, key: string): Promise<Response> {
@@ -867,6 +917,10 @@ async function handleAdmin(request: Request, env: Env, path: string): Promise<Re
     await audit(env, 'admin.upload', key)
     const url = new URL(request.url)
     return json(request, { key, url: `${url.origin}/media/${key}` })
+  }
+
+  if (path === '/api/admin/publish-state' && request.method === 'GET') {
+    return json(request, await computePublishState(env))
   }
 
   if (path === '/api/admin/publish' && request.method === 'POST') {
