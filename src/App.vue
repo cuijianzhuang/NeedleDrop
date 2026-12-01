@@ -18,8 +18,8 @@
   </div>
   
   <!-- Footer area - fixed at the bottom -->
-  <div v-if="!isAdmin" class="footer fixed z-10 bottom-0 left-0 right-0 public-ui">
-    <div class="flex justify-end w-full px-4 items-center">
+  <div v-if="!isAdmin" class="footer public-ui">
+    <div class="flex items-center">
       <template v-if="siteStore.hasStats">
         <p class="footer-item flex items-center">
           <span class="online-dot"></span>
@@ -226,7 +226,7 @@ body.ipod-mode .title-container {
   top: 120px; /* Same height as the title container */
   left: 30px;
   right: 30px;
-  bottom: 48px; /* Leave space for the footer */
+  bottom: 14px; /* The footer floats in the corner; no band to clear */
   overflow-y: auto;
   overflow-x: hidden;
   padding: 0;
@@ -237,21 +237,33 @@ body.ipod-mode .title-container {
 }
 
 /* Footer styles */
+/* The footer is a floating capsule in the bottom-right corner —
+   only as wide as its content — instead of a full-width band
+   eating the bottom of every page. It idles slightly faded and
+   comes to full opacity on hover. */
 .footer {
   position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  padding: 0 28px;
-  height: 40px;
-  width: 100%;
+  right: 16px;
+  bottom: 12px;
+  width: auto;
+  max-width: calc(100vw - 32px);
+  height: 34px;
+  padding: 0 14px;
   display: flex;
   align-items: center;
-  color: rgba(255, 255, 255, 0.55);
+  color: rgba(255, 255, 255, 0.62);
   font-size: 11.5px;
   z-index: 1000; /* Ensure it's on the top layer */
   box-sizing: border-box;
+  background: rgba(10, 10, 12, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 999px;
+  backdrop-filter: blur(10px);
+  opacity: 0.82;
+  transition: opacity 0.25s ease;
 }
+.footer:hover { opacity: 1; }
+.footer-item:first-child { margin-left: 0; }
 
 .footer-item {
   margin-left: 6px;
@@ -301,13 +313,15 @@ body.ipod-mode .title-container {
     top: 80px; /* Same height as the mobile title container */
     left: 30px;
     right: 30px;
-    bottom: 44px; /* Leave space for the mobile footer */
+    bottom: 12px; /* The footer floats in the corner; no band to clear */
   }
   
   /* Mobile footer styles */
   .footer {
-    height: 38px;
-    padding: 0 15px;
+    right: 10px;
+    bottom: 10px;
+    height: 32px;
+    padding: 0 11px;
   }
   
   .footer-item {
