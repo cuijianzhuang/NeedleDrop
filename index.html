@@ -39,9 +39,37 @@
     <!-- 其他SEO标签 -->
     <meta name="robots" content="index, follow" />
     <!-- Analytics (Umami) is injected at runtime only when configured in /site.json -->
+    <!-- Boot splash: fully inline so it paints before the JS bundle
+         arrives (previously first paint was a blank page). App.vue
+         fades it out once the music library has loaded. -->
+    <style>
+      #boot-splash { position: fixed; inset: 0; z-index: 3000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; background: radial-gradient(120% 90% at 50% 30%, #1d1a17 0%, #121212 62%); transition: opacity 0.45s ease; }
+      #boot-splash.boot-done { opacity: 0; pointer-events: none; }
+      .boot-record { position: relative; width: 96px; height: 96px; border-radius: 50%; background: radial-gradient(circle, #c8372d 0 16px, #9e2b21 16px 17.5px, rgba(0,0,0,0) 17.5px), repeating-radial-gradient(circle, #19191c 0 2px, #242428 2px 4px); box-shadow: 0 14px 38px rgba(0,0,0,0.6), inset 0 0 0 1px rgba(255,255,255,0.07); animation: boot-spin 1.5s linear infinite; }
+      .boot-record::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: linear-gradient(115deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0) 42%); }
+      .boot-record::after { content: ""; position: absolute; left: 50%; top: 50%; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; border-radius: 50%; background: #121212; box-shadow: 0 0 0 2px rgba(255,255,255,0.18); }
+      @keyframes boot-spin { to { transform: rotate(360deg); } }
+      .boot-title { color: #f3f3f3; font-family: "LXGW WenKai TC", "Noto Serif SC", serif; font-size: 26px; letter-spacing: 0.35em; text-indent: 0.35em; }
+      .boot-hint { color: rgba(255,255,255,0.45); font-family: "Noto Serif SC", serif; font-size: 12px; letter-spacing: 0.3em; text-indent: 0.3em; animation: boot-pulse 1.6s ease-in-out infinite; }
+      @keyframes boot-pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 0.9; } }
+      @media (prefers-reduced-motion: reduce) { .boot-record { animation-duration: 6s; } .boot-hint { animation: none; } }
+    </style>
   </head>
   <body>
     <div id="app"></div>
+    <div id="boot-splash" aria-hidden="true">
+      <div class="boot-record"></div>
+      <div class="boot-title">NeedleDrop</div>
+      <div class="boot-hint">正在加载</div>
+    </div>
+    <script>
+      // Failsafe: never trap the user behind the splash if the app
+      // bundle fails to load or the library request hangs.
+      setTimeout(function () {
+        var el = document.getElementById('boot-splash');
+        if (el) { el.classList.add('boot-done'); setTimeout(function () { el.remove(); }, 500); }
+      }, 12000);
+    </script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

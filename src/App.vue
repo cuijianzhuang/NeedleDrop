@@ -54,13 +54,14 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed } from 'vue';
+import { ref, onMounted, onUnmounted, computed, watch } from 'vue';
 import { useRoute } from 'vue-router';
 
 // The admin console brings its own chrome; hide the site title/footer.
 const route = useRoute();
 const isAdmin = computed(() => route.path.startsWith('/admin'));
 import { useSiteStore } from './store/siteStore';
+import { useLibraryStore } from './store/libraryStore';
 import TransitionOverlay from './components/TransitionOverlay.vue';
 import { audioRef, scratchSoundRef } from './utils/audioElements';
 import scratchSound from './assets/scratch.m4a';
@@ -69,6 +70,28 @@ const setAudioEl = (el: unknown) => { audioRef.value = (el as HTMLAudioElement) 
 const setScratchEl = (el: unknown) => { scratchSoundRef.value = (el as HTMLAudioElement) ?? null; };
 
 const siteStore = useSiteStore();
+
+const libraryStore = useLibraryStore();
+
+// Boot splash (inline in index.html, painted before this bundle
+// runs): fade it out once the library is ready — or has failed,
+// in which case the browse view shows its own error message.
+const bootStartedAt = Date.now();
+const hideBootSplash = () => {
+  const el = document.getElementById('boot-splash');
+  if (!el) return;
+  el.classList.add('boot-done');
+  setTimeout(() => el.remove(), 500);
+};
+watch(
+  () => libraryStore.isLoaded || !!libraryStore.error,
+  (ready) => {
+    if (!ready) return;
+    // Keep the splash up briefly so a warm cache doesn't flash it.
+    const wait = Math.max(0, 450 - (Date.now() - bootStartedAt));
+    setTimeout(hideBootSplash, wait);
+  },
+);
 
 // Statistics data
 const totalVisitors = ref<number | string>('-');
@@ -131,6 +154,14 @@ const setupStatsRefresh = () => {
 // Fetch stats when the component is mounted
 onMounted(() => {
   setupStatsRefresh();
+  if (isAdmin.value) {
+    // The console has its own sign-in flow; drop the public splash.
+    hideBootSplash();
+    return;
+  }
+  // Start the library load at the app root so the boot splash can
+  // resolve on every public route; views reuse the cached result.
+  void libraryStore.fetchLibrary();
 });
 </script>
 
