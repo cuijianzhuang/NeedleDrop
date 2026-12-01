@@ -21,22 +21,22 @@
   <div v-if="!isAdmin" class="footer public-ui">
     <div class="flex items-center">
       <template v-if="siteStore.hasStats">
-        <p class="footer-item flex items-center">
+        <p class="footer-item f-stats flex items-center">
           <span class="online-dot"></span>
           Listening: {{ statsLoading ? '-' : (typeof activeUsers === 'number' ? activeUsers + 1 : activeUsers) }}
         </p>
-        <p class="footer-item sep">|</p>
-        <p class="footer-item">Today: {{ statsLoading ? '-' : (typeof todayVisitors === 'number' ? Math.max(todayVisitors, 1) : todayVisitors) }}</p>
-        <p class="footer-item sep">|</p>
-        <p class="footer-item">History: {{ statsLoading ? '-' : totalVisitors }}</p>
-        <p class="footer-item sep">|</p>
+        <p class="footer-item sep f-stats">|</p>
+        <p class="footer-item f-stats">Today: {{ statsLoading ? '-' : (typeof todayVisitors === 'number' ? Math.max(todayVisitors, 1) : todayVisitors) }}</p>
+        <p class="footer-item sep f-stats">|</p>
+        <p class="footer-item f-stats">History: {{ statsLoading ? '-' : totalVisitors }}</p>
+        <p class="footer-item sep f-stats">|</p>
       </template>
       <p v-if="siteStore.config.authorName" class="footer-item">
         <a v-if="siteStore.config.authorUrl" :href="siteStore.config.authorUrl" target="_blank" class="github-link">crafted by {{ siteStore.config.authorName }}</a>
         <span v-else>crafted by {{ siteStore.config.authorName }}</span>
       </p>
-      <p v-if="siteStore.config.authorName" class="footer-item">|</p>
-      <p class="footer-item">🌸 & ☕</p>
+      <p v-if="siteStore.config.authorName" class="footer-item f-flower">|</p>
+      <p class="footer-item f-flower">🌸 & ☕</p>
       <p class="footer-item sep">|</p>
       <p class="footer-item"><router-link to="/about" class="github-link">about</router-link></p>
       <p v-if="siteStore.config.neteaseEnabled" class="footer-item"><router-link to="/netease" class="github-link">音乐搜索</router-link></p>
@@ -260,6 +260,7 @@ body.ipod-mode .title-container {
   border: 1px solid rgba(255, 255, 255, 0.09);
   border-radius: 999px;
   backdrop-filter: blur(10px);
+  overflow: hidden;
   opacity: 0.82;
   transition: opacity 0.25s ease;
 }
@@ -324,6 +325,11 @@ body.ipod-mode .title-container {
     height: 32px;
     padding: 0 11px;
   }
+
+  /* The full chain (stats trio + credit + flower + links) is
+     ~600px: on a phone it clipped the trailing links. Mobile
+     keeps the credit and the links, drops stats and the flower. */
+  .f-stats, .f-flower { display: none; }
   
   .footer-item {
     font-size: 10px;
