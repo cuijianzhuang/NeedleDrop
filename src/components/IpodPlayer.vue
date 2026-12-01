@@ -189,8 +189,8 @@
         @click.capture="onWheelClickCapture"
       >
         <button class="wheel-zone zone-menu" @click.stop="onMenu">MENU</button>
-        <button class="wheel-zone zone-prev" @click.stop="onPrev" aria-label="Previous"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 5.5h2.6v13H5.5zM19.5 5.5v13L10 12z" fill="currentColor"/></svg></button>
-        <button class="wheel-zone zone-next" @click.stop="onNext" aria-label="Next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.9 5.5h2.6v13h-2.6zM4.5 5.5v13L14 12z" fill="currentColor"/></svg></button>
+        <button class="wheel-zone zone-prev" @click.stop="onPrev" @pointerdown="onSeekPressStart(-1)" @pointerup="onSeekPressEnd" @pointerleave="onSeekPressEnd" @pointercancel="onSeekPressEnd" aria-label="Previous"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 5.5h2.6v13H5.5zM19.5 5.5v13L10 12z" fill="currentColor"/></svg></button>
+        <button class="wheel-zone zone-next" @click.stop="onNext" @pointerdown="onSeekPressStart(1)" @pointerup="onSeekPressEnd" @pointerleave="onSeekPressEnd" @pointercancel="onSeekPressEnd" aria-label="Next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.9 5.5h2.6v13h-2.6zM4.5 5.5v13L14 12z" fill="currentColor"/></svg></button>
         <button class="wheel-zone zone-play" @click.stop="onPlayPause" aria-label="Play/Pause"><svg viewBox="0 0 26 24" aria-hidden="true"><path d="M3 5v14l9-7zM14.8 5h2.7v14h-2.7zM19.3 5H22v14h-2.7z" fill="currentColor"/></svg></button>
         <button class="wheel-center" @click.stop="onCenter" aria-label="Select"></button>
       </div>
@@ -206,6 +206,7 @@ import { useLibraryStore } from '../store/libraryStore'
 import { useSiteStore } from '../store/siteStore'
 import { PLAY_MODE_LABELS } from '../utils/libraryView'
 import { angleFromCenter, deltaAngle, volumeFromDrag } from '../utils/ipodWheel'
+import { audioRef } from '../utils/audioElements'
 import { activeLyricIndex } from '../utils/lyrics'
 
 // --- Shell scale-to-fit (the reference's approach: a fixed
@@ -670,6 +671,60 @@ function onNext() {
   else if (screen.value === 'settings') cycleSetting(settingRows.value[settingsIndex.value].id, 1)
   else moveSelection(1)
 }
+
+// Hold ⏮ / ⏭ on Now Playing to scrub, like a real iPod: a short
+// press still skips tracks via the zone click; past 320ms the hold
+// takes over (accelerating steps), and the click the release would
+// fire is swallowed so it doesn't also skip. A wheel drag cancels.
+let seekHoldTimer: ReturnType<typeof setTimeout> | null = null
+let seekTickTimer: ReturnType<typeof setInterval> | null = null
+let seekDirection = 0
+let seekHeldMs = 0
+
+function onSeekPressStart(dir: 1 | -1) {
+  if (screen.value !== 'now' || !playerStore.isTrackLoaded) return
+  seekDirection = dir
+  seekHeldMs = 0
+  if (seekHoldTimer) clearTimeout(seekHoldTimer)
+  seekHoldTimer = setTimeout(startSeek, 320)
+}
+
+function startSeek() {
+  seekHoldTimer = null
+  if (!seekDirection) return
+  stepSeek()
+  seekTickTimer = setInterval(stepSeek, 100)
+}
+
+function stepSeek() {
+  if (dragActive) { stopSeek(); return }
+  seekHeldMs += 100
+  const step = seekHeldMs < 1000 ? 1 : seekHeldMs < 2500 ? 2 : 4
+  const d = playerStore.duration
+  if (!d || d <= 0) return
+  const target = Math.min(Math.max(0, playerStore.currentTime + seekDirection * step), Math.max(0, d - 0.05))
+  if (audioRef.value) audioRef.value.currentTime = target
+  playerStore.seek(target)
+}
+
+function onSeekPressEnd() {
+  if (seekHoldTimer) { clearTimeout(seekHoldTimer); seekHoldTimer = null }
+  stopSeek()
+}
+
+function stopSeek() {
+  if (seekTickTimer) {
+    clearInterval(seekTickTimer)
+    seekTickTimer = null
+    suppressWheelClick = true // the release click must not skip tracks
+  }
+  seekDirection = 0
+}
+
+onUnmounted(() => {
+  if (seekHoldTimer) clearTimeout(seekHoldTimer)
+  if (seekTickTimer) clearInterval(seekTickTimer)
+})
 
 function onPlayPause() {
   poke()
