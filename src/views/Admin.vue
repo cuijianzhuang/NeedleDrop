@@ -1413,7 +1413,12 @@ button.block { width: 100%; }
 .admin-nav h2 { font-family: 'Noto Serif SC', Georgia, serif; font-size: 19px; font-weight: 700; letter-spacing: 0.04em; }
 .admin-nav h2 span { font-family: inherit; font-size: 12px; color: #b8b2aa; letter-spacing: 0.2em; margin-left: 4px; }
 @media (max-width: 700px) {
-  .admin-topbar { flex-wrap: wrap; }
+  /* Fixed chrome proportions on phones: the topbar never wraps or
+     grows when the publish chip appears or its count changes, and
+     section titles ellipsize instead of pushing the row taller. */
+  .admin-topbar { flex-wrap: nowrap; height: 52px; padding: 0; margin-bottom: 14px; }
+  .admin-topbar .section-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .admin-topbar .pub-chip, .admin-topbar .primary { flex: none; }
 
   /* Cards breathe less: 22px padding wastes a phone's width, and
      the editor head's bleed must follow the card padding. */
@@ -1520,12 +1525,12 @@ button.block { width: 100%; }
   .admin-shell { grid-template-columns: minmax(0, 1fr); height: auto; }
   .admin-nav { flex-direction: row; flex-wrap: wrap; align-items: center; padding: 12px 14px; gap: 10px; border-right: none; border-bottom: 1px solid rgba(255, 255, 255, 0.07); min-width: 0; }
   .nav-list { flex-direction: row; overflow-x: auto; order: 3; width: 100%; min-width: 0; padding-bottom: 2px; }
-  .nav-list button { white-space: nowrap; }
+  .nav-list button { white-space: nowrap; height: 36px; display: inline-flex; align-items: center; }
   .nav-logout { margin: 0 0 0 auto; }
   .admin-main { overflow: visible; padding: 0 14px 26px; min-width: 0; }
   .library-tab { height: auto; flex: none; }
   .admin-library { grid-template-columns: 1fr; }
-  .admin-albums { max-height: 46vh; }
+  .admin-albums { max-height: 46svh; }
   .admin-editor { overflow: visible; }
 }
 .admin-album-item {
@@ -1658,7 +1663,7 @@ label.upload:hover { background: #332d29; }
 }
 @media (max-width: 760px) {
   .admin-library { grid-template-columns: 1fr; }
-  .admin-albums { position: static; max-height: 44vh; width: 100%; box-sizing: border-box; }
+  .admin-albums { position: static; max-height: 44svh; width: 100%; box-sizing: border-box; }
   .admin-fields { grid-template-columns: 1fr; }
   .admin-head { justify-content: center; }
 }
