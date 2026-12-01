@@ -1634,26 +1634,35 @@ onUnmounted(() => {
   display: flex;
   flex-direction: row;
   flex-wrap: wrap;
-  justify-content: center;
-  align-items: flex-end;
-  /* Sized for the original three clusters (450px). The play-mode
-     pill and the volume control joined later — at a fixed 450px
-     the flex items shrank and their fixed-size frames overlapped.
-     The row now fits its content and wraps instead of crushing. */
-  width: max-content;
-  max-width: min(880px, 94vw);
-  gap: 8px 4px;
-  padding: 10px; /* Add padding */
-  margin-top: 30px;
-  border-radius: 8px;
+  justify-content: space-between;
+  align-items: center;
+  /* One console plate exactly as wide as the stage above it
+     (725px): the five clusters spread edge to edge, so the deck
+     reads as part of the player instead of a wider gray toolbar
+     floating under it. The clusters' old 15px side margins are
+     gone — space-between does the distributing. */
+  width: 725px;
+  max-width: 94vw;
+  gap: 8px 12px;
+  padding: 12px 18px;
+  margin-top: 24px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #262521, #1c1b18);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  box-sizing: border-box;
   position: relative; /* Provide a reference point for absolutely positioned inner elements */
   min-height: 60px; /* Ensure height is sufficient to contain the info container */
+}
+@media (max-width: 980px) {
+  /* Too narrow for one row: wrap centred instead of spreading. */
+  .player-button { justify-content: center; }
 }
 .player-button > * { flex: none; }
 
 /* Skeuomorphic play/pause button */
 .play-button {
-  margin: 0 15px;
+  margin: 0;
   width: 75px; /* Calculated based on original ratio: (60/66)*82 is approx 75 */
   height: 60px; /* Adjust to 60px */
   border: none;
@@ -1694,7 +1703,7 @@ onUnmounted(() => {
   position: relative;
   width: 75px;
   height: 60px;
-  margin: 0 15px;
+  margin: 0;
   align-self: flex-end;
   flex: none;
 }
@@ -1742,12 +1751,12 @@ onUnmounted(() => {
   align-items: center;
   gap: 10px;
   height: 60px;
-  margin: 0 15px;
-  padding: 0 14px;
+  margin: 0;
+  padding: 0 2px;
   box-sizing: border-box;
-  border-radius: 5px;
-  background: #232323;
-  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.75), inset 0 -1px 0 rgba(255, 255, 255, 0.08), 0 1px 3px rgba(0, 0, 0, 0.4);
+  /* The deck plate behind the whole row is the volume cluster's
+     plate now too — a second private box read as a stray tile. */
+  background: transparent;
   color: #e8e2d4;
 }
 .volume-icon {
@@ -1807,7 +1816,7 @@ onUnmounted(() => {
 /* Navigation buttons container */
 .nav-buttons-container {
   position: relative;
-  margin: 0 15px;
+  margin: 0;
   width: 75px; /* Same width as the play button */
   height: 60px; /* Same height as the play button */
   display: flex;
@@ -1908,7 +1917,7 @@ onUnmounted(() => {
     transform: scale(0.9);
     width: 90%;  /* Adjust width to fit mobile */
     justify-content: center;  /* Center inner elements */
-    padding: 10px 0;  /* Remove left/right padding */
+    padding: 10px 8px;  /* A breath of plate shows at the edges */
     box-sizing: border-box;  /* Ensure padding is included in total width */
     max-width: 500px;  /* Limit max width */
     left: 0;  /* Reset potential positioning */
