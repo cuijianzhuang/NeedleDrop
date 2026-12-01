@@ -54,6 +54,14 @@ export interface PublishVersion {
   created_at: string
 }
 
+export interface PublishState {
+  published: boolean
+  albumChanges: number
+  configChanges: number
+  totalChanges: number
+  lastVersion: { id: number; note: string; created_at: string } | null
+}
+
 export interface AuditEntry {
   id: number
   ts: string
@@ -115,6 +123,7 @@ export const adminApi = {
       method: 'POST',
       body: JSON.stringify({ note }),
     }),
+  publishState: () => call<PublishState>('/api/admin/publish-state'),
   versions: () => call<{ versions: PublishVersion[] }>('/api/admin/versions'),
   rollback: (versionId: number) =>
     call<{ ok: boolean }>('/api/admin/rollback', {

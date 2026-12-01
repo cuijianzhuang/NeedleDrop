@@ -1,6 +1,8 @@
 <script setup lang="ts">
-// Admin console (ADMIN.md A3): setup / login, then three tabs —
-// library (albums + tracks in D1), site config, publish & rollback.
+// Admin console (ADMIN.md A3): setup / login, then a left-nav
+// console — library, import, site settings, services, publish &
+// versions, audit. A persistent publish status bar tracks the
+// draft-vs-published diff (the frontend only serves snapshots).
 // Auth is password-only (the owner dropped the TOTP second factor);
 // the Worker keeps a per-IP login rate limit.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
@@ -12,6 +14,7 @@ import {
   type Draft,
   type DraftAlbum,
   type NeteaseAccountPublic,
+  type PublishState,
   type PublishVersion,
 } from '../services/adminApi'
 import AdminSelect from '../components/AdminSelect.vue'
@@ -26,11 +29,26 @@ import { neteaseApi, parseNeteaseLink, type NeteaseCollection } from '../service
 import { getSiteConfig, resolveMediaUrl } from '../config/site'
 
 type Phase = 'loading' | 'unconfigured' | 'setup' | 'login' | 'ready'
-type Tab = 'library' | 'config' | 'publish'
+type Tab = 'library' | 'import' | 'settings' | 'services' | 'publish' | 'audit'
 
 const route = useRoute()
 const phase = ref<Phase>('loading')
 const tab = ref<Tab>('library')
+const SECTION_TITLES: Record<Tab, string> = {
+  library: '音乐库',
+  import: '导入音乐',
+  settings: '站点设置',
+  services: '集成服务',
+  publish: '发布与版本',
+  audit: '审计日志',
+}
+const sectionTitle = computed(() => SECTION_TITLES[tab.value])
+
+const publishState = ref<PublishState | null>(null)
+async function refreshPublishState() {
+  const s = await adminApi.publishState().catch(() => null)
+  if (s) publishState.value = s
+}
 const error = ref('')
 const notice = ref('')
 
@@ -138,6 +156,7 @@ async function run<T>(fn: () => Promise<T>, okMessage = ''): Promise<T | null> {
   try {
     const result = await fn()
     if (okMessage) notice.value = okMessage
+    void refreshPublishState()
     return result
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
@@ -199,11 +218,27 @@ const filteredAlbums = computed(() => {
 })
 // The import card is an occasional tool — collapsed by default so
 // it stops pushing the library down; a fetched preview reopens it.
-const importOpen = ref(false)
 
 // --- album list drag reorder (writes back the sort field) ---
 const dragAlbumId = ref<string | null>(null)
 const dragOverAlbumId = ref<string | null>(null)
+
+const trackDragIndex = ref<number | null>(null)
+function onTrackDragStart(index: number) {
+  trackDragIndex.value = index
+}
+function onTrackDrop(index: number) {
+  const from = trackDragIndex.value
+  trackDragIndex.value = null
+  if (from === null || from === index || !selected.value) return
+  const tracks = selected.value.tracks
+  const [moved] = tracks.splice(from, 1)
+  tracks.splice(index, 0, moved)
+  tracks.forEach((track, i) => (track.track_no = i + 1))
+}
+function onTrackDragEnd() {
+  trackDragIndex.value = null
+}
 
 function onAlbumDragStart(event: DragEvent, album: DraftAlbum) {
   // Reordering a filtered subset would scramble the full list's
@@ -612,6 +647,7 @@ async function importNeSourcePreview() {
   neSourcePreview.value = null
   neLink.value = ''
   await run(() => adminApi.saveAlbum(album), `已导入「${title}」为草稿专辑，发布后前台可播`)
+  tab.value = 'library'
 }
 
 // --- Meting-API (multi-source) configuration ---
@@ -801,6 +837,7 @@ async function importNePreview() {
   nePreview.value = null
   neLink.value = ''
   await run(() => adminApi.saveAlbum(album), `已导入「${c.name}」为草稿专辑，发布后前台可播`)
+  tab.value = 'library'
 }
 
 onBeforeUnmount(stopQrPoll)
@@ -856,87 +893,36 @@ onMounted(() => {
 
     <!-- Console -->
     <template v-else-if="phase === 'ready' && draft">
-      <header class="admin-head">
+    <div class="admin-shell">
+      <aside class="admin-nav">
         <div class="brand">
           <div class="brand-disc" aria-hidden="true"><span></span></div>
           <h2>NeedleDrop <span>后台</span></h2>
         </div>
-        <nav class="admin-tabs">
-          <button :class="{ active: tab === 'library' }" @click="tab = 'library'">音乐列表</button>
-          <button :class="{ active: tab === 'config' }" @click="tab = 'config'">站点配置</button>
-          <button :class="{ active: tab === 'publish' }" @click="tab = 'publish'">发布</button>
+        <nav class="nav-list">
+          <button :class="{ active: tab === 'library' }" @click="tab = 'library'">音乐库</button>
+          <button :class="{ active: tab === 'import' }" @click="tab = 'import'">导入音乐</button>
+          <button :class="{ active: tab === 'settings' }" @click="tab = 'settings'">站点设置</button>
+          <button :class="{ active: tab === 'services' }" @click="tab = 'services'">集成服务</button>
+          <button :class="{ active: tab === 'publish' }" @click="tab = 'publish'">发布与版本</button>
+          <button :class="{ active: tab === 'audit' }" @click="tab = 'audit'">审计日志</button>
         </nav>
-        <button class="ghost" @click="doLogout">退出登录</button>
+        <button class="ghost nav-logout" @click="doLogout">退出登录</button>
+      </aside>
+      <div class="admin-main">
+      <header class="admin-topbar">
+        <h3 class="section-title">{{ sectionTitle }}</h3>
+        <span class="spacer"></span>
+        <span v-if="publishState && publishState.totalChanges > 0" class="pub-chip dirty">{{ publishState.totalChanges }} 处未发布修改</span>
+        <span v-else-if="publishState" class="pub-chip clean">已是最新发布</span>
+        <button class="primary" :disabled="busy || !publishState || publishState.totalChanges === 0" @click="doPublish">发布上线</button>
       </header>
 
       <p v-if="error" class="banner error">{{ error }}</p>
       <p v-if="notice" class="banner notice">{{ notice }}</p>
 
-      <!-- Library tab: fixed-height column; import collapses away,
-           the sidebar and the editor scroll independently. -->
+      <!-- Library section: sidebar and editor scroll independently. -->
       <div v-if="tab === 'library'" class="library-tab">
-      <div class="card ne-import">
-        <div class="row ne-head">
-          <h3 class="ne-title">在线导入</h3>
-          <span class="spacer"></span>
-          <span class="hint">导入为草稿，发布后才上线</span>
-          <button class="ghost import-toggle" @click="importOpen = !importOpen">{{ importOpen || nePreview || neSourcePreview || nePicks.length ? '收起' : '展开' }}</button>
-        </div>
-        <template v-if="importOpen || nePreview || neSourcePreview || nePicks.length">
-        <div class="row">
-          <input v-model="neLink" class="grow" placeholder="粘贴歌单 / 专辑链接或 ID，或输入名称搜索" @keyup.enter="fetchNePreview" />
-          <AdminSelect
-            :model-value="neSource"
-            :options="[
-              { value: 'netease', label: '网易云' },
-              { value: 'tencent', label: 'QQ音乐' },
-              { value: 'qishui', label: '汽水音乐' },
-              { value: 'kugou', label: '酷狗音乐' },
-            ]"
-            @update:model-value="(v) => (neSource = v as 'netease' | SourceServer)"
-          />
-          <AdminSelect
-            v-if="neSource === 'netease'"
-            :model-value="neKind"
-            :options="[{ value: 'playlist', label: '歌单' }, { value: 'album', label: '专辑' }]"
-            @update:model-value="(v) => (neKind = v as 'playlist' | 'album')"
-          />
-          <span v-else class="hint">歌单</span>
-          <button :disabled="neBusy" @click="fetchNePreview">获取</button>
-        </div>
-        <ul v-if="nePicks.length" class="ne-picks">
-          <li v-for="item in nePicks" :key="item.id">
-            <button class="ne-pick" :disabled="neBusy" @click="pickImport(item)">
-              <img v-if="item.cover" :src="item.cover" alt="" loading="lazy" />
-              <span class="ne-pick-meta">
-                <strong>{{ item.name }}</strong>
-                <span>{{ item.artist }}<span v-if="item.trackCount"> · {{ item.trackCount }} 首</span></span>
-              </span>
-              <span class="ne-pick-go">选这个</span>
-            </button>
-          </li>
-        </ul>
-        <div v-if="nePreview" class="ne-preview">
-          <img v-if="nePreview.cover" :src="nePreview.cover" alt="" />
-          <div class="ne-preview-meta">
-            <strong>{{ nePreview.name }}</strong>
-            <span>{{ nePreview.artist }} · {{ nePreview.songs.length }} 首</span>
-            <span class="hint">曲目将以网易云在线源存入草稿，发布后前台直接播放（VIP 曲目需到站点配置页扫码登录）。</span>
-          </div>
-          <button class="primary" @click="importNePreview">导入为草稿专辑</button>
-        </div>
-        <div v-if="neSourcePreview" class="ne-preview">
-          <img v-if="neSourcePreview.cover" :src="neSourcePreview.cover" alt="" />
-          <div class="ne-preview-meta">
-            <strong>{{ neSourcePreview.name || `${SOURCE_LABELS[neSource]}歌单` }}</strong>
-            <span>{{ neSourcePreview.songs.length }} 首</span>
-            <span class="hint">曲目将以{{ SOURCE_LABELS[neSource] }}在线源（经 Meting-API）存入草稿，发布后前台直接播放；标题可在左侧列表选中后修改。</span>
-          </div>
-          <button class="primary" @click="importNeSourcePreview">导入为草稿专辑</button>
-        </div>
-        </template>
-      </div>
-
       <div class="admin-library">
         <aside class="admin-albums card">
           <div class="albums-head"><span>专辑</span><span class="hint">{{ albumQuery.trim() ? `${filteredAlbums.length} / ${draft.albums.length} 张` : `${draft.albums.length} 张 · 拖动排序` }}</span></div>
@@ -991,6 +977,7 @@ onMounted(() => {
               <button class="primary" :disabled="busy" @click="saveAlbum">保存专辑</button>
             </div>
           </div>
+          <h4 class="editor-h4">基本信息</h4>
           <div class="admin-fields">
             <label>艺人<input v-model="selected.artist" /></label>
             <label>标题<input v-model="selected.title" /></label>
@@ -1014,8 +1001,17 @@ onMounted(() => {
           <table class="admin-tracks">
             <thead><tr><th class="num">#</th><th>标题</th><th>文件（相对路径或 URL）</th><th></th></tr></thead>
             <tbody>
-              <tr v-for="(track, index) in selected.tracks" :key="track.id">
-                <td class="num">{{ index + 1 }}</td>
+              <tr
+                v-for="(track, index) in selected.tracks"
+                :key="track.id"
+                draggable="true"
+                :class="{ dragging: trackDragIndex === index }"
+                @dragstart="onTrackDragStart(index)"
+                @dragover.prevent
+                @drop="onTrackDrop(index)"
+                @dragend="onTrackDragEnd"
+              >
+                <td class="num"><span class="drag-grip" title="拖动排序">⠿</span>{{ index + 1 }}</td>
                 <td><input v-model="track.title" /></td>
                 <td>
                   <span class="row">
@@ -1041,8 +1037,71 @@ onMounted(() => {
       </div>
       </div>
 
-      <!-- Config tab -->
-      <div v-else-if="tab === 'config'" class="tab-grid config-grid">
+      <!-- Import section -->
+      <div v-else-if="tab === 'import'" class="section-narrow">
+      <div class="card ne-import">
+        <div class="row ne-head">
+          <h3 class="ne-title">在线导入</h3>
+          <span class="spacer"></span>
+          <span class="hint">导入为草稿，发布后才上线</span>
+        </div>
+        <div class="row">
+          <input v-model="neLink" class="grow" placeholder="粘贴歌单 / 专辑链接或 ID，或输入名称搜索" @keyup.enter="fetchNePreview" />
+          <AdminSelect
+            :model-value="neSource"
+            :options="[
+              { value: 'netease', label: '网易云' },
+              { value: 'tencent', label: 'QQ音乐' },
+              { value: 'qishui', label: '汽水音乐' },
+              { value: 'kugou', label: '酷狗音乐' },
+            ]"
+            @update:model-value="(v) => (neSource = v as 'netease' | SourceServer)"
+          />
+          <AdminSelect
+            v-if="neSource === 'netease'"
+            :model-value="neKind"
+            :options="[{ value: 'playlist', label: '歌单' }, { value: 'album', label: '专辑' }]"
+            @update:model-value="(v) => (neKind = v as 'playlist' | 'album')"
+          />
+          <span v-else class="hint">歌单</span>
+          <button :disabled="neBusy" @click="fetchNePreview">获取</button>
+        </div>
+        <ul v-if="nePicks.length" class="ne-picks">
+          <li v-for="item in nePicks" :key="item.id">
+            <button class="ne-pick" :disabled="neBusy" @click="pickImport(item)">
+              <img v-if="item.cover" :src="item.cover" alt="" loading="lazy" />
+              <span class="ne-pick-meta">
+                <strong>{{ item.name }}</strong>
+                <span>{{ item.artist }}<span v-if="item.trackCount"> · {{ item.trackCount }} 首</span></span>
+              </span>
+              <span class="ne-pick-go">选这个</span>
+            </button>
+          </li>
+        </ul>
+        <div v-if="nePreview" class="ne-preview">
+          <img v-if="nePreview.cover" :src="nePreview.cover" alt="" />
+          <div class="ne-preview-meta">
+            <strong>{{ nePreview.name }}</strong>
+            <span>{{ nePreview.artist }} · {{ nePreview.songs.length }} 首</span>
+            <span class="hint">曲目将以网易云在线源存入草稿，发布后前台直接播放（VIP 曲目需到站点配置页扫码登录）。</span>
+          </div>
+          <button class="primary" @click="importNePreview">导入为草稿专辑</button>
+        </div>
+        <div v-if="neSourcePreview" class="ne-preview">
+          <img v-if="neSourcePreview.cover" :src="neSourcePreview.cover" alt="" />
+          <div class="ne-preview-meta">
+            <strong>{{ neSourcePreview.name || `${SOURCE_LABELS[neSource]}歌单` }}</strong>
+            <span>{{ neSourcePreview.songs.length }} 首</span>
+            <span class="hint">曲目将以{{ SOURCE_LABELS[neSource] }}在线源（经 Meting-API）存入草稿，发布后前台直接播放；导入后可在音乐库里改标题。</span>
+          </div>
+          <button class="primary" @click="importNeSourcePreview">导入为草稿专辑</button>
+        </div>
+      </div>
+
+      </div>
+
+      <!-- Settings section -->
+      <div v-else-if="tab === 'settings'" class="section-narrow">
       <div class="card">
         <template v-for="group in CONFIG_GROUPS" :key="group.title">
           <h4 class="group-title">{{ group.title }}</h4>
@@ -1064,8 +1123,10 @@ onMounted(() => {
           <button class="primary" :disabled="busy" @click="saveConfig">保存配置</button>
         </div>
       </div>
+      </div>
 
-      <div class="config-side">
+      <!-- Services section -->
+      <div v-else-if="tab === 'services'" class="services-grid">
       <!-- NetEase account (QR login for VIP playback) -->
       <div class="card ne-account">
         <h3 class="ne-title"><span class="dot" :class="{ on: neAccounts.length }"></span>网易云账号（音源）<span class="hint">{{ neAccounts.length }} 个</span></h3>
@@ -1148,10 +1209,9 @@ onMounted(() => {
           </div>
         </div>
       </div>
-      </div>
 
       <!-- Publish tab -->
-      <div v-else-if="tab === 'publish'" class="tab-grid publish-grid">
+      <div v-else-if="tab === 'publish'" class="section-narrow">
       <div class="card">
         <div class="row">
           <input v-model="publishNote" placeholder="本次发布备注（可选）" class="grow" />
@@ -1171,13 +1231,17 @@ onMounted(() => {
           </tbody>
         </table>
       </div>
+      </div>
+
+      <!-- Audit section -->
+      <div v-else-if="tab === 'audit'" class="section-wide">
       <div class="card">
-        <h4 style="margin-top: 0">审计日志（最近）</h4>
+        <h4 style="margin-top: 0">审计日志</h4>
         <div class="audit-scroll">
           <table class="admin-tracks audit-table">
             <thead><tr><th>时间</th><th>动作</th><th>详情</th></tr></thead>
             <tbody>
-              <tr v-for="entry in auditEntries.slice(0, 20)" :key="entry.id">
+              <tr v-for="entry in auditEntries.slice(0, 50)" :key="entry.id">
                 <td class="nowrap">{{ fmtTime(entry.ts) }}</td>
                 <td class="nowrap">{{ entry.action }}</td>
                 <td class="detail">{{ entry.detail }}</td>
@@ -1187,6 +1251,8 @@ onMounted(() => {
         </div>
       </div>
       </div>
+      </div>
+    </div>
     </template>
   </div>
 </template>
@@ -1199,9 +1265,9 @@ onMounted(() => {
   position: fixed;
   inset: 0;
   overflow-y: auto;
-  background: rgba(12, 9, 7, 0.55);
+  background: #100f0e;
   color: #ececf0;
-  padding: 0 clamp(14px, 3vw, 40px) 60px;
+  padding: 0;
   font-size: 14px;
   z-index: 30;
   text-align: left;
@@ -1209,8 +1275,7 @@ onMounted(() => {
 
 /* ---------- shared ---------- */
 .card {
-  background: rgba(18, 16, 15, 0.92);
-  backdrop-filter: blur(10px);
+  background: #1a1712;
   border: 1px solid rgba(255, 255, 255, 0.09);
   border-radius: 16px;
   padding: 22px;
@@ -1291,7 +1356,7 @@ button.block { width: 100%; }
 .banner.notice { background: rgba(18, 60, 32, 0.85); border: 1px solid rgba(74, 222, 128, 0.35); color: #86efac; }
 
 /* ---------- auth ---------- */
-.auth-wrap { max-width: 400px; margin: 8vh auto 0; }
+.auth-wrap { max-width: 400px; margin: 8vh auto 0; padding: 0 14px 40px; }
 .auth-brand { text-align: center; margin-bottom: 26px; }
 .auth-brand h1 {
   font-family: 'Noto Serif SC', Georgia, serif;
@@ -1337,24 +1402,6 @@ button.block { width: 100%; }
 .auth-wrap .banner { margin-bottom: 12px; }
 
 /* ---------- console shell ---------- */
-.admin-head {
-  position: sticky;
-  top: 0;
-  z-index: 5;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 16px;
-  max-width: 1440px;
-  margin: 14px auto 18px;
-  padding: 10px 16px;
-  flex-wrap: wrap;
-  background: rgba(18, 16, 15, 0.92);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  border-radius: 16px;
-  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.35);
-  backdrop-filter: blur(10px);
-}
 .brand { display: flex; align-items: center; gap: 11px; }
 .brand-disc {
   width: 34px; height: 34px; border-radius: 50%; flex: none;
@@ -1363,20 +1410,10 @@ button.block { width: 100%; }
   display: flex; align-items: center; justify-content: center;
 }
 .brand-disc span { width: 12px; height: 12px; border-radius: 50%; background: #e52d27; }
-.admin-head h2 { font-family: 'Noto Serif SC', Georgia, serif; font-size: 20px; font-weight: 700; letter-spacing: 0.04em; }
-.admin-head h2 span { font-family: inherit; font-size: 13px; color: #b8b2aa; letter-spacing: 0.2em; margin-left: 4px; }
-.admin-tabs {
-  /* Truly centred in the header: with space-between the pill used
-     to sit right of centre because the brand block is wider than
-     the logout button. Absolute centring ignores both. */
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  display: flex; gap: 4px; background: rgba(18, 16, 15, 0.92); border: 1px solid rgba(255, 255, 255, 0.09); padding: 4px; border-radius: 999px;
-}
+.admin-nav h2 { font-family: 'Noto Serif SC', Georgia, serif; font-size: 19px; font-weight: 700; letter-spacing: 0.04em; }
+.admin-nav h2 span { font-family: inherit; font-size: 12px; color: #b8b2aa; letter-spacing: 0.2em; margin-left: 4px; }
 @media (max-width: 700px) {
-  .admin-tabs { position: static; transform: none; order: 3; width: 100%; justify-content: center; }
+  .admin-topbar { flex-wrap: wrap; }
 
   /* Cards breathe less: 22px padding wastes a phone's width, and
      the editor head's bleed must follow the card padding. */
@@ -1423,21 +1460,39 @@ button.block { width: 100%; }
   .admin-editor .admin-tracks td:nth-child(2) input { width: 100%; box-sizing: border-box; }
   .admin-editor .admin-tracks td .row input { flex: 1; min-width: 0; }
 }
-.admin-tabs button { border: none; background: transparent; border-radius: 999px; padding: 7px 18px; color: #9a9aa5; }
-.admin-tabs button:hover { background: rgba(255, 255, 255, 0.05); color: #ececf0; }
-.admin-tabs button.active { background: #d42a24; color: #fff; font-weight: 600; }
 
-/* ---------- tab grids (config / publish) ---------- */
-.tab-grid {
-  max-width: 1440px;
-  margin: 0 auto;
-  display: grid;
-  gap: 16px;
-  align-items: start;
+/* ---------- console shell: left nav + main column ---------- */
+.admin-shell { display: grid; grid-template-columns: 214px minmax(0, 1fr); height: 100%; }
+.admin-nav {
+  background: #14110d;
+  border-right: 1px solid rgba(255, 255, 255, 0.07);
+  padding: 20px 14px;
+  display: flex; flex-direction: column; gap: 18px;
 }
-.config-grid { grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); }
-.config-side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-.publish-grid { grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr); }
+.nav-list { display: flex; flex-direction: column; gap: 4px; }
+.nav-list button {
+  text-align: left; border: none; background: transparent; cursor: pointer;
+  color: #b6b0a8; padding: 9px 12px; border-radius: 10px; font-size: 13.5px;
+}
+.nav-list button:hover { background: rgba(255, 255, 255, 0.05); color: #ece7df; }
+.nav-list button.active { background: rgba(229, 45, 39, 0.13); color: #fff; font-weight: 600; box-shadow: inset 2px 0 0 #e52d27; }
+.nav-logout { margin-top: auto; align-self: flex-start; }
+.admin-main { min-width: 0; overflow-y: auto; padding: 0 26px 34px; display: flex; flex-direction: column; }
+.admin-topbar {
+  position: sticky; top: 0; z-index: 6;
+  display: flex; align-items: center; gap: 12px;
+  padding: 14px 0 12px; margin-bottom: 18px;
+  background: #100f0e; border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+.section-title { font-size: 17px; font-weight: 700; }
+.pub-chip { font-size: 12px; border-radius: 999px; padding: 4px 11px; border: 1px solid rgba(255, 255, 255, 0.12); color: #b6b0a8; white-space: nowrap; }
+.pub-chip.dirty { color: #ffb454; border-color: rgba(255, 180, 84, 0.45); background: rgba(255, 180, 84, 0.08); }
+.pub-chip.clean { color: #7bc47f; border-color: rgba(123, 196, 127, 0.35); background: rgba(123, 196, 127, 0.07); }
+.section-narrow { max-width: 880px; width: 100%; margin: 0 auto; }
+.section-wide { max-width: 1100px; width: 100%; margin: 0 auto; }
+.services-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; max-width: 1100px; margin: 0 auto; width: 100%; }
+.editor-h4 { font-size: 13px; font-weight: 700; letter-spacing: 0.04em; color: #c9c9d1; margin: 2px 0 10px; text-transform: uppercase; }
+.admin-tracks tbody tr.dragging { opacity: 0.4; }
 .admin > .card { max-width: 1440px; margin: 0 auto; box-sizing: border-box; }
 
 /* ---------- library ---------- */
@@ -1446,14 +1501,12 @@ button.block { width: 100%; }
    the sidebar / editor scroll independently instead of dragging
    the whole console page along. */
 .library-tab {
-  max-width: 1440px;
-  margin: 0 auto;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
   display: flex;
   flex-direction: column;
-  height: calc(100dvh - 152px);
-  min-height: 320px;
 }
-.library-tab .ne-import { max-width: none; margin: 0 0 16px; flex: none; }
 .admin-library { flex: 1; min-height: 0; display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; align-items: stretch; }
 .admin-albums {
   overflow-y: auto;
@@ -1464,7 +1517,13 @@ button.block { width: 100%; }
 .sync-all { padding: 6px 10px; font-size: 13px; }
 .import-toggle { padding: 4px 10px; font-size: 13px; }
 @media (max-width: 860px) {
-  .library-tab { height: auto; }
+  .admin-shell { grid-template-columns: minmax(0, 1fr); height: auto; }
+  .admin-nav { flex-direction: row; flex-wrap: wrap; align-items: center; padding: 12px 14px; gap: 10px; border-right: none; border-bottom: 1px solid rgba(255, 255, 255, 0.07); min-width: 0; }
+  .nav-list { flex-direction: row; overflow-x: auto; order: 3; width: 100%; min-width: 0; padding-bottom: 2px; }
+  .nav-list button { white-space: nowrap; }
+  .nav-logout { margin: 0 0 0 auto; }
+  .admin-main { overflow: visible; padding: 0 14px 26px; min-width: 0; }
+  .library-tab { height: auto; flex: none; }
   .admin-library { grid-template-columns: 1fr; }
   .admin-albums { max-height: 46vh; }
   .admin-editor { overflow: visible; }
@@ -1595,7 +1654,7 @@ label.upload:hover { background: #332d29; }
 .admin::-webkit-scrollbar-track, .admin-albums::-webkit-scrollbar-track { background: transparent; }
 
 @media (max-width: 980px) {
-  .config-grid, .publish-grid { grid-template-columns: 1fr; }
+  .services-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 760px) {
   .admin-library { grid-template-columns: 1fr; }
