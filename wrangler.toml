@@ -42,3 +42,13 @@ database_id = "0f9cc450-1dd1-4e41-8064-e1dfc4c999f8"
 [[r2_buckets]]
 binding = "MEDIA"
 bucket_name = "needledrop-data"
+
+# Listen Together: one Durable Object instance per room hosts its
+# WebSocket connections and authoritative playback state.
+[[durable_objects.bindings]]
+name = "TOGETHER_ROOMS"
+class_name = "TogetherRoom"
+
+[[migrations]]
+tag = "together-v1"
+new_sqlite_classes = ["TogetherRoom"]

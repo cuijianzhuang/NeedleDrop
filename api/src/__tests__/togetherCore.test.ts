@@ -1,0 +1,143 @@
+import { describe, it, expect } from 'vitest'
+import { RoomCore, type RoomMeta } from '../togetherCore'
+
+function meta(): RoomMeta {
+  return {
+    code: 'ABC234',
+    name: '测试房',
+    ownerId: 'owner-1',
+    passwordHash: null,
+    settings: { allowGuestControl: false, ownerOnlyRequest: false },
+    createdAt: 1_000_000,
+  }
+}
+
+function roomWithTwo() {
+  const core = new RoomCore(meta())
+  const online = new Set<string>(['owner-1', 'guest-2'])
+  core.join('owner-1', '房主', 1_000_000, online)
+  core.join('guest-2', '阿珍', 1_001_000, online)
+  return { core, online }
+}
+
+const SONG = { ref: 'netease:111', title: '歌一', artist: '甲', cover: '', durationSec: 200 }
+const SONG2 = { ref: 'netease:222', title: '歌二', artist: '乙', cover: '', durationSec: 180 }
+
+describe('RoomCore sync anchor', () => {
+  it('derives position from the anchor while playing, freezes when paused', () => {
+    const { core } = roomWithTwo()
+    core.addSongs('owner-1', [SONG], 2_000_000)
+    expect(core.playback.isPlaying).toBe(true)
+    expect(core.positionAt(2_010_000)).toBeCloseTo(10, 5)
+    core.togglePlay('owner-1', 2_010_000, false)
+    expect(core.positionAt(2_099_000)).toBeCloseTo(10, 5)
+    core.togglePlay('owner-1', 2_100_000, true)
+    expect(core.positionAt(2_105_000)).toBeCloseTo(15, 5)
+  })
+
+  it('seeks by re-anchoring and clamps before the end', () => {
+    const { core } = roomWithTwo()
+    core.addSongs('owner-1', [SONG], 2_000_000)
+    core.seek('owner-1', 9999, 2_005_000)
+    expect(core.positionAt(2_005_000)).toBeCloseTo(199.7, 5)
+  })
+})
+
+describe('RoomCore queue', () => {
+  it('starts playing the first song added to an idle room', () => {
+    const { core } = roomWithTwo()
+    const res = core.addSongs('guest-2', [SONG], 2_000_000)
+    expect(res.ok).toBe(true)
+    expect(core.currentItem()?.title).toBe('歌一')
+    expect(core.playback.isPlaying).toBe(true)
+  })
+
+  it('announces a song-card in chat when a song is requested', () => {
+    const { core } = roomWithTwo()
+    core.addSongs('guest-2', [SONG], 2_000_000)
+    const card = core.chatLog.find((m) => m.kind === 'song-card')
+    expect(card?.text).toContain('阿珍 点了《歌一》')
+  })
+
+  it('dedupes unplayed refs and caps per-user pending songs', () => {
+    const { core } = roomWithTwo()
+    core.addSongs('guest-2', [SONG], 2_000_000)
+    const dup = core.addSongs('guest-2', [SONG], 2_001_000)
+    expect(dup.ok).toBe(false)
+    expect(core.queue.length).toBe(1)
+  })
+
+  it('finish near the end advances; an early finish is ignored', () => {
+    const { core } = roomWithTwo()
+    core.addSongs('owner-1', [SONG, SONG2], 2_000_000)
+    const itemId = core.playback.itemId!
+    core.finish('owner-1', itemId, 2_010_000) // only 10s in, duration 200
+    expect(core.playback.itemId).toBe(itemId)
+    core.finish('owner-1', itemId, 2_000_000 + 199_000)
+    expect(core.currentItem()?.title).toBe('歌二')
+  })
+
+  it('loop mode wraps to the first song after the last finishes', () => {
+    const { core } = roomWithTwo()
+    core.addSongs('owner-1', [SONG], 2_000_000)
+    const itemId = core.playback.itemId!
+    core.finish('owner-1', itemId, 2_000_000 + 201_000)
+    expect(core.playback.itemId).toBe(itemId)
+    expect(core.positionAt(2_000_000 + 201_000)).toBeCloseTo(0, 5)
+    expect(core.playback.isPlaying).toBe(true)
+  })
+})
+
+describe('RoomCore governance', () => {
+  it('members cannot control playback directly by default', () => {
+    const { core } = roomWithTwo()
+    core.addSongs('owner-1', [SONG], 2_000_000)
+    expect(core.togglePlay('guest-2', 2_001_000, false).ok).toBe(false)
+    expect(core.skip('guest-2', 2_001_000).ok).toBe(false)
+  })
+
+  it('member skip goes through request and owner approval', () => {
+    const { core } = roomWithTwo()
+    core.addSongs('owner-1', [SONG, SONG2], 2_000_000)
+    const req = core.requestAction('guest-2', 'skip', 2_001_000)
+    expect(req.ok).toBe(true)
+    expect(core.livePendingRequest(2_001_500)?.by).toBe('guest-2')
+    const applied = core.resolveRequest('owner-1', true, 2_002_000)
+    expect(applied.ok).toBe(true)
+    expect(core.currentItem()?.title).toBe('歌二')
+  })
+
+  it('allowGuestControl lets members skip directly', () => {
+    const { core } = roomWithTwo()
+    core.addSongs('owner-1', [SONG, SONG2], 2_000_000)
+    core.updateSettings('owner-1', { allowGuestControl: true }, 2_001_000)
+    expect(core.skip('guest-2', 2_002_000).ok).toBe(true)
+    expect(core.currentItem()?.title).toBe('歌二')
+  })
+
+  it('ownership transfers to the longest-standing member when the owner leaves', () => {
+    const { core, online } = roomWithTwo()
+    core.leave('owner-1', 2_000_000, online)
+    expect(core.meta.ownerId).toBe('guest-2')
+  })
+})
+
+describe('RoomCore chat', () => {
+  it('rate-limits chat to one message per second per member', () => {
+    const { core } = roomWithTwo()
+    expect(core.chat('guest-2', '你好', 2_000_000).ok).toBe(true)
+    expect(core.chat('guest-2', '又来', 2_000_500).error).toBe('rate_limited')
+    expect(core.chat('guest-2', '又来', 2_001_100).ok).toBe(true)
+  })
+})
+
+describe('RoomCore persistence', () => {
+  it('round-trips through JSON with playback intact', () => {
+    const { core } = roomWithTwo()
+    core.addSongs('owner-1', [SONG], 2_000_000)
+    const restored = RoomCore.fromJSON(core.toJSON())
+    expect(restored.queue.length).toBe(1)
+    expect(restored.positionAt(2_030_000)).toBeCloseTo(30, 5)
+    expect(restored.members.get('guest-2')?.name).toBe('阿珍')
+  })
+})
