@@ -52,3 +52,16 @@ CREATE TABLE IF NOT EXISTS login_attempts (
   ip  TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_login_attempts_ts ON login_attempts(ts);
+
+-- Listen Together room registry (coarse index for the admin list;
+-- the live room state lives in each room's Durable Object).
+CREATE TABLE IF NOT EXISTS together_rooms (
+  code TEXT PRIMARY KEY,
+  name TEXT NOT NULL DEFAULT '',
+  owner_name TEXT NOT NULL DEFAULT '',
+  member_count INTEGER NOT NULL DEFAULT 0,
+  current_title TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  last_active_at TEXT NOT NULL DEFAULT (datetime('now')),
+  closed_at TEXT
+);

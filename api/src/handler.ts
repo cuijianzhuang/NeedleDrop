@@ -9,6 +9,7 @@ import {
   neteaseSearch,
   neteaseSongUrl, neteaseSongCover } from './netease'
 import { fetchUmamiStats, type UmamiConfig } from './stats'
+import { createRoom, roomInfo, closeRoom, roomStub } from './together'
 import {
   isMetingServer,
   metingDurationSeconds,
@@ -39,6 +40,8 @@ import {
 export interface Env {
   DB: D1Database
   MEDIA: R2Bucket
+  /** Listen Together rooms (one Durable Object per room). */
+  TOGETHER_ROOMS: DurableObjectNamespace
   SESSION_SECRET: string
   ADMIN_SETUP_TOKEN: string
   /** Optional QR-login relay on the owner's VPS (see relay/). When
@@ -608,6 +611,20 @@ async function handleAdmin(request: Request, env: Env, path: string): Promise<Re
 
   if (path === '/api/admin/logout' && request.method === 'POST') {
     return json(request, { ok: true }, 200, { 'Set-Cookie': sessionCookieHeader('', 0) })
+  }
+  if (path === '/api/admin/together/rooms' && request.method === 'GET') {
+    const { results } = await env.DB.prepare(
+      `SELECT code, name, owner_name, member_count, current_title, created_at, last_active_at
+         FROM together_rooms WHERE closed_at IS NULL
+        ORDER BY last_active_at DESC LIMIT 100`,
+    ).all()
+    return json(request, { rooms: results })
+  }
+  const togetherClose = path.match(/^\/api\/admin\/together\/rooms\/([A-Z0-9]+)\/close$/)
+  if (togetherClose && request.method === 'POST') {
+    await closeRoom(env, togetherClose[1])
+    await audit(env, 'together.room_close', togetherClose[1])
+    return json(request, { ok: true })
   }
   if (path === '/api/admin/netease/qr-key' && request.method === 'GET') {
     if (env.QR_RELAY_URL && env.QR_RELAY_SECRET) {
@@ -1458,7 +1475,60 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
   if (path === '/api/stats' && request.method === 'GET') {
     return handleStats(request, env)
   }
+  if (path.startsWith('/api/together/')) {
+    return handleTogether(request, env, path)
+  }
   if (path.startsWith('/api/admin/')) return handleAdmin(request, env, path)
+
+  return json(request, { error: 'not found' }, 404)
+}
+
+
+// ------------------------------------------------------ listen together
+
+async function togetherEnabled(env: Env): Promise<boolean> {
+  return (await getConfigValue(env, 'togetherEnabled')) !== 'false'
+}
+
+async function handleTogether(request: Request, env: Env, path: string): Promise<Response> {
+  if (path === '/api/together/rooms' && request.method === 'POST') {
+    if (!(await togetherEnabled(env))) return json(request, { error: 'disabled' }, 403)
+    const body = (await request.json().catch(() => null)) as {
+      name?: string
+      password?: string
+      guestId?: string
+      hostName?: string
+    } | null
+    const guestId = String(body?.guestId ?? '').slice(0, 64)
+    const hostName = String(body?.hostName ?? '访客').trim().slice(0, 24) || '访客'
+    if (!guestId) return json(request, { error: 'missing guestId' }, 400)
+    const name =
+      String(body?.name ?? '').trim().slice(0, 40) || `${hostName}的房间`
+    const created = await createRoom(env, {
+      name,
+      ownerId: guestId,
+      ownerName: hostName,
+      password: body?.password ? String(body.password).slice(0, 64) : undefined,
+    })
+    if ('error' in created) return json(request, { error: created.error }, 500)
+    await audit(env, 'together.room_create', created.code)
+    return json(request, { code: created.code })
+  }
+
+  const roomMatch = path.match(/^\/api\/together\/rooms\/([A-Z0-9]+)(\/ws)?$/)
+  if (roomMatch) {
+    const code = roomMatch[1]
+    if (roomMatch[2] === '/ws' && request.method === 'GET') {
+      if (!(await togetherEnabled(env))) return json(request, { error: 'disabled' }, 403)
+      const stub = roomStub(env, code)
+      return stub.fetch(new Request('https://together.internal/ws', request))
+    }
+    if (!roomMatch[2] && request.method === 'GET') {
+      const info = await roomInfo(env, code)
+      if (!info) return json(request, { error: 'not found' }, 404)
+      return json(request, info)
+    }
+  }
 
   return json(request, { error: 'not found' }, 404)
 }
