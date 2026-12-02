@@ -6,6 +6,7 @@ import { useRoute, useRouter , onBeforeRouteLeave } from 'vue-router';
 import { useLibraryStore } from '@/store/libraryStore';
 import { usePlayerStore, readLastPlayed } from '@/store/playerStore'; // Import the player store
 import { useSiteStore } from '@/store/siteStore';
+import { useTogetherStore } from '@/store/togetherStore';
 import { resolvePlayerSkin } from '@/config/site';
 import IpodPlayer from '@/components/IpodPlayer.vue'
 import CoverBackdrop from '../components/CoverBackdrop.vue';;
@@ -33,6 +34,7 @@ const router = useRouter(); // Add router instance
 const libraryStore = useLibraryStore();
 const playerStore = usePlayerStore(); // Get instance of player store
 const siteStore = useSiteStore();
+const together = useTogetherStore();
 // Mobile viewports always default to the iPod skin (config still wins
 // on larger screens; config 'ipod' shows iPod everywhere). Short
 // screens count as mobile too: a landscape phone is wide but only
@@ -364,8 +366,34 @@ function scrollActiveTrack() {
 watch(panelTab, (tab) => { if (tab === 'tracks') scrollActiveTrack(); });
 watch(() => playerStore.currentTrackIndex, () => { if (panelTab.value === 'tracks') scrollActiveTrack(); });
 function pickTrack(index: number) {
+  if (together.active) {
+    together.intentPickIndex(index);
+    return;
+  }
   playerStore.selectTrack(index);
   playerStore.play();
+}
+function onPrevTrack() {
+  if (together.active) {
+    together.intentPrev();
+    return;
+  }
+  playerStore.previousTrack();
+}
+function onNextTrack() {
+  if (together.active) {
+    together.intentSkip();
+    return;
+  }
+  playerStore.nextTrack();
+}
+function onTogetherToggle() {
+  if (!together.active) {
+    void router.push('/together');
+    return;
+  }
+  together.panelOpen = !together.panelOpen;
+  if (together.panelOpen) panelTab.value = null;
 }
 const lyricCache = new Map<string, LyricLine[]>();
 async function loadLyricsForSong(song: Song | null) {
@@ -583,6 +611,11 @@ async function syncAudioToSong(newSong: Song | null) {
   if (audioRef.value && newSong?.src) {
     const playableSrc = await resolvePlayableSrc(newSong.src)
     if (!playableSrc) {
+      if (together.active) {
+        // The room decides: enough members failing moves everyone on.
+        together.reportPlayError();
+        return;
+      }
       // Unavailable (VIP without login, removed, or lookup failed):
       // skip forward instead of sitting on a dead source — unless the
       // whole album is unavailable, in which case stop.
@@ -726,10 +759,15 @@ const handleLoadedMetadata = () => {
   if (audioRef.value) {
     console.log(`[AlbumPlayer] handleLoadedMetadata: Duration is ${audioRef.value.duration}`);
     playerStore.updateDuration(audioRef.value.duration);
+    if (together.active) together.reportDuration(audioRef.value.duration);
   }
 };
 
 const handleEnded = () => {
+  if (together.active) {
+    together.reportFinish();
+    return;
+  }
   console.log('[AlbumPlayer] handleEnded: Advancing per play mode', playerStore.playMode);
   const wasRepeatOne = playerStore.playMode === 'repeat-one';
   const advanced = playerStore.advanceOnEnded();
@@ -764,6 +802,13 @@ const handleError = (event: Event) => {
 
 // Handle play button click: play the needle scratch sound and toggle playback state
 const handlePlayButtonClick = () => {
+  // Listen Together: the press goes to the room (directly for
+  // controllers, as a toast otherwise); local playback follows the
+  // room state via the sync engine.
+  if (together.active) {
+    together.intentTogglePlay();
+    return;
+  }
   // Play the needle scratch sound effect
   if (scratchSoundRef.value) {
     // Reset the sound effect's playback position to ensure it starts from the beginning every time
@@ -848,6 +893,12 @@ function applyScrub(p: NonNullable<typeof spinPointer>, force = false) {
   if (!force && now - p.scrubAppliedAt < 30) return;
   p.scrubAppliedAt = now;
   const target = scrubTargetTime(p.scrubStart, p.scrubDeg, audio.duration);
+  if (together.active) {
+    // The disc still spins under the hand; the room hears about the
+    // drop point only, and playback lands there via the anchor.
+    if (force && Number.isFinite(target)) together.intentSeek(target);
+    return;
+  }
   if (Math.abs(target - audio.currentTime) < 0.05) return;
   audio.currentTime = target;
   playerStore.seek(target);
@@ -1120,7 +1171,7 @@ onUnmounted(() => {
             
             <!-- Previous button -->
             <button 
-              @click="playerStore.previousTrack" 
+              @click="onPrevTrack" 
               :disabled="totalTracks === 0" 
               class="prev-button">
               <img :src="prevButtonSvg" width="67" height="25" alt="Previous Button" style="width: 100%; height: 100%; object-fit: contain;">
@@ -1128,7 +1179,7 @@ onUnmounted(() => {
             
             <!-- Next button -->
             <button 
-              @click="playerStore.nextTrack" 
+              @click="onNextTrack" 
               :disabled="totalTracks === 0" 
               class="next-button">
               <img :src="nextButtonSvg" width="67" height="25" alt="Next Button" style="width: 100%; height: 100%; object-fit: contain;">
@@ -1209,6 +1260,12 @@ onUnmounted(() => {
       :class="{ active: panelTab === 'lyrics' }"
       @click="togglePanel('lyrics')"
     >歌词</button>
+    <button
+      v-if="siteStore.config.togetherEnabled"
+      class="lyrics-toggle"
+      :class="{ active: together.active }"
+      @click="onTogetherToggle"
+    >{{ together.active ? `一起听 · ${together.onlineCount}人` : '一起听' }}</button>
   </div>
   <aside v-if="panelTab !== null && !isIpodSkin" class="lyrics-panel">
     <div v-if="playerStore.lyricLines.length" class="panel-tabs">

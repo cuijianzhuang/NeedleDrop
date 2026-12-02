@@ -1,0 +1,592 @@
+// Listen Together — room state + the sync engine.
+//
+// The store owns the room WebSocket and everything the server says.
+// The engine's job is reconciliation: the room's anchored playback
+// state (see api/src/togetherCore.ts) is the truth, and the local
+// player (playerStore + the App-level <audio> element) is continuously
+// nudged onto it — load the room's current item, land on the shared
+// position, follow play/pause, and correct drift in tiers so it never
+// sounds like a robot: ignore ≤0.35s, bend playbackRate for ≤2s,
+// hard-seek beyond that.
+
+import { defineStore } from 'pinia'
+import { computed, ref } from 'vue'
+import {
+  RoomSocket,
+  createRoom,
+  loadGuestIdentity,
+  rememberRoom,
+  saveGuestIdentity,
+  type RoomFrame,
+} from '../services/togetherService'
+import { usePlayerStore } from './playerStore'
+import { useLibraryStore } from './libraryStore'
+import { audioRef } from '../utils/audioElements'
+import type { Album, Song } from '../services/musicService'
+
+export interface RoomQueueItem {
+  id: string
+  ref: string
+  title: string
+  artist: string
+  cover: string
+  durationSec: number | null
+  requestedBy: { guestId: string; name: string }
+}
+
+export interface RoomMember {
+  guestId: string
+  name: string
+  role: 'owner' | 'member'
+  online: boolean
+}
+
+export interface RoomPlayback {
+  itemId: string | null
+  positionSec: number
+  anchorServerMs: number
+  isPlaying: boolean
+  rate: number
+  durationSec: number | null
+  mode: 'loop' | 'stop' | 'single'
+  seq: number
+}
+
+export interface RoomChatMessage {
+  id: string
+  guestId: string
+  name: string
+  kind: 'text' | 'song-card' | 'system'
+  text?: string
+  songRef?: string
+  songTitle?: string
+  at: number
+}
+
+interface Toast {
+  id: number
+  text: string
+}
+
+let socket: RoomSocket | null = null
+let driftTimer: ReturnType<typeof setInterval> | null = null
+let toastTimer: ReturnType<typeof setTimeout> | null = null
+
+export const useTogetherStore = defineStore('together', () => {
+  const identity = ref(loadGuestIdentity())
+  const status = ref<'idle' | 'connecting' | 'joined' | 'error'>('idle')
+  const joinError = ref<string | null>(null)
+  const code = ref<string | null>(null)
+  const roomName = ref('')
+  const hasPassword = ref(false)
+  const settings = ref({ allowGuestControl: false, ownerOnlyRequest: false })
+  const members = ref<RoomMember[]>([])
+  const queue = ref<RoomQueueItem[]>([])
+  const playback = ref<RoomPlayback | null>(null)
+  const chatLog = ref<RoomChatMessage[]>([])
+  const pendingRequest = ref<{
+    kind: 'skip' | 'jump'
+    by: string
+    name: string
+    positionSec?: number
+    at: number
+  } | null>(null)
+  const panelOpen = ref(false)
+  const panelTab = ref<'queue' | 'chat' | 'members'>('queue')
+  const toasts = ref<Toast[]>([])
+
+  const serverOffsetMs = ref(0)
+  const appliedItemId = ref<string | null>(null)
+  const appliedQueueSig = ref('')
+  let joinPassword: string | undefined
+  let pingSamples = 0
+
+  const selfId = computed(() => identity.value.guestId)
+  const selfMember = computed(() => members.value.find((m) => m.guestId === selfId.value))
+  const isOwner = computed(() => selfMember.value?.role === 'owner')
+  const canControl = computed(
+    () => isOwner.value || settings.value.allowGuestControl,
+  )
+  const active = computed(() => status.value === 'joined' && !!code.value)
+  const currentItem = computed(
+    () => queue.value.find((q) => q.id === playback.value?.itemId) ?? null,
+  )
+  const onlineCount = computed(() => members.value.filter((m) => m.online).length)
+  const myPendingRequest = computed(
+    () => pendingRequest.value?.by === selfId.value,
+  )
+
+  // ------------------------------------------------------------ toasts
+
+  function toast(text: string): void {
+    const id = Date.now() + Math.random()
+    toasts.value = [...toasts.value.slice(-2), { id, text }]
+    if (toastTimer) clearTimeout(toastTimer)
+    toastTimer = setTimeout(() => {
+      toasts.value = []
+    }, 3600)
+  }
+
+  // ------------------------------------------------------------ clock
+
+  function noteServerTime(serverNow: number, sentAt?: number): void {
+    const now = Date.now()
+    if (sentAt !== undefined) {
+      const rtt = now - sentAt
+      const offset = serverNow - sentAt - rtt / 2
+      // Keep the estimate from the fastest sample (least queueing).
+      if (pingSamples === 0 || rtt < 120) serverOffsetMs.value = offset
+    } else {
+      serverOffsetMs.value = serverNow - now
+    }
+  }
+
+  function serverNow(): number {
+    return Date.now() + serverOffsetMs.value
+  }
+
+  function expectedPosition(): number {
+    const p = playback.value
+    if (!p || !p.itemId) return 0
+    if (!p.isPlaying) return p.positionSec
+    const pos = p.positionSec + ((serverNow() - p.anchorServerMs) / 1000) * p.rate
+    return p.durationSec ? Math.min(pos, p.durationSec) : Math.max(0, pos)
+  }
+
+  // ------------------------------------------------------------ queue → album
+
+  /** The library Song behind a `library:` ref, or null while the
+   *  library has not loaded yet (rooms can start before it has). */
+  function librarySongFor(item: RoomQueueItem): Song | null {
+    const rest = item.ref.slice('library:'.length)
+    const cut = rest.lastIndexOf(':')
+    const albumId = rest.slice(0, cut)
+    const trackNo = Number(rest.slice(cut + 1))
+    const album = useLibraryStore().albums.find((a) => String(a.id) === albumId)
+    return album?.songs.find((s) => s.track === trackNo) ?? album?.songs[trackNo - 1] ?? null
+  }
+
+  function songForItem(item: RoomQueueItem, index: number): Song {
+    if (item.ref.startsWith('library:')) {
+      const song = librarySongFor(item)
+      if (song) return song
+    }
+    return {
+      file: item.ref,
+      title: item.title,
+      track: index + 1,
+      src: item.ref,
+      coverSrc: item.cover || undefined,
+    }
+  }
+
+  function roomAlbum(): Album {
+    const songs = queue.value.map((item, i) => songForItem(item, i))
+    return {
+      id: `together-${code.value}`,
+      folder: '',
+      artist: '一起听',
+      title: roomName.value || '一起听',
+      year: '',
+      coverImage: '',
+      coverSrc: currentItem.value?.cover || songs[0]?.coverSrc || '',
+      tracks: songs.length,
+      songs,
+    }
+  }
+
+  // ------------------------------------------------------------ engine
+
+  function reconcile(): void {
+    if (!active.value) return
+    const p = playback.value
+    const player = usePlayerStore()
+    const audio = audioRef.value
+    if (!p || !p.itemId) {
+      if (audio && !audio.paused) audio.pause()
+      return
+    }
+    const item = queue.value.find((q) => q.id === p.itemId)
+    if (!item) return
+    const idx = queue.value.findIndex((q) => q.id === p.itemId)
+    // The signature also captures library readiness: a room joined
+    // before the library finished loading first builds placeholder
+    // songs for `library:` refs (their src is the ref itself, which
+    // cannot play), and must rebuild once the real songs arrive.
+    const lib = useLibraryStore()
+    const unresolved = queue.value.some(
+      (q) => q.ref.startsWith('library:') && !librarySongFor(q),
+    )
+    const sig = `${queue.value.map((q) => q.id).join(',')}|${lib.albums.length}|${unresolved ? 'u' : 'r'}`
+    if (player.currentAlbum?.id !== `together-${code.value}` || sig !== appliedQueueSig.value) {
+      player.loadAlbum(roomAlbum(), false)
+      appliedQueueSig.value = sig
+      appliedItemId.value = null
+    }
+    if (player.currentTrackIndex !== idx) {
+      player.selectTrack(idx)
+      appliedItemId.value = null
+    }
+    if (!audio) return
+    const expected = expectedPosition()
+    // First alignment for this item, once its media is actually loaded.
+    if (appliedItemId.value !== item.id) {
+      if (audio.readyState >= 2 && Number.isFinite(audio.duration) && audio.duration > 0) {
+        const target = Math.min(expected, Math.max(0, audio.duration - 0.3))
+        if (Math.abs(audio.currentTime - target) > 0.4) {
+          audio.currentTime = target
+          player.seek(target)
+        }
+        appliedItemId.value = item.id
+        if (p.durationSec === null) {
+          socket?.send({
+            type: 'duration',
+            itemId: item.id,
+            durationSec: Math.round(audio.duration),
+          })
+        }
+      } else {
+        return // Media still loading; the drift loop will retry.
+      }
+    }
+    if (p.isPlaying && audio.paused) {
+      audio.play().catch(() => {
+        // Autoplay policies: the next user gesture will unlock it.
+      })
+    }
+    if (!p.isPlaying && !audio.paused) audio.pause()
+    if (p.isPlaying && appliedItemId.value === item.id) {
+      const drift = audio.currentTime - expected
+      if (Math.abs(drift) > 2) {
+        const target = p.durationSec
+          ? Math.min(expected, p.durationSec - 0.3)
+          : expected
+        audio.currentTime = Math.max(0, target)
+        player.seek(Math.max(0, target))
+        audio.playbackRate = 1
+      } else if (Math.abs(drift) > 0.35) {
+        audio.playbackRate = drift > 0 ? 0.96 : 1.04
+      } else if (audio.playbackRate !== 1) {
+        audio.playbackRate = 1
+      }
+    }
+  }
+
+  function startEngine(): void {
+    stopEngine()
+    driftTimer = setInterval(reconcile, 2000)
+  }
+
+  function stopEngine(): void {
+    if (driftTimer) clearInterval(driftTimer)
+    driftTimer = null
+  }
+
+  // ------------------------------------------------------------ frames
+
+  function handleFrame(frame: RoomFrame): void {
+    switch (frame.type) {
+      case 'welcome': {
+        const meta = frame.meta as { name: string; hasPassword: boolean; settings: typeof settings.value }
+        roomName.value = meta.name
+        hasPassword.value = meta.hasPassword
+        settings.value = meta.settings
+        members.value = frame.members as RoomMember[]
+        queue.value = frame.queue as RoomQueueItem[]
+        playback.value = frame.playback as RoomPlayback
+        chatLog.value = frame.chat as RoomChatMessage[]
+        status.value = 'joined'
+        joinError.value = null
+        noteServerTime(frame.serverNow as number)
+        rememberRoom(code.value!, roomName.value)
+        // Refine the clock estimate with a few ping samples.
+        pingSamples = 0
+        for (let i = 0; i < 3; i++) {
+          setTimeout(() => socket?.send({ type: 'ping', t0: Date.now() }), i * 250)
+        }
+        startEngine()
+        reconcile()
+        break
+      }
+      case 'pong':
+        pingSamples += 1
+        noteServerTime(frame.serverNow as number, frame.t0 as number)
+        break
+      case 'state':
+        playback.value = frame.playback as RoomPlayback
+        queue.value = frame.queue as RoomQueueItem[]
+        noteServerTime(frame.serverNow as number)
+        reconcile()
+        break
+      case 'members':
+        members.value = frame.members as RoomMember[]
+        break
+      case 'chat': {
+        const message = frame.message as RoomChatMessage
+        chatLog.value = [...chatLog.value.slice(-99), message]
+        if (message.kind === 'song-card' || message.kind === 'system') {
+          if (message.text) toast(message.text)
+        }
+        break
+      }
+      case 'request':
+        pendingRequest.value = frame.request as typeof pendingRequest.value
+        if (pendingRequest.value && isOwner.value) {
+          toast(`${pendingRequest.value.name} 申请${pendingRequest.value.kind === 'skip' ? '切歌' : '跳进度'}`)
+        }
+        break
+      case 'room': {
+        const meta = frame.meta as { name: string; hasPassword: boolean; settings: typeof settings.value }
+        roomName.value = meta.name
+        hasPassword.value = meta.hasPassword
+        settings.value = meta.settings
+        break
+      }
+      case 'notice':
+        toast(String(frame.text ?? ''))
+        break
+      case 'error': {
+        const errCode = String(frame.code ?? '')
+        if (errCode === 'bad_password') {
+          joinError.value = 'bad_password'
+          status.value = 'error'
+          socket?.close()
+        } else if (errCode === 'room_full') {
+          joinError.value = 'room_full'
+          status.value = 'error'
+          socket?.close()
+        } else if (errCode === 'forbidden') {
+          toast('房主没有开放这个操作')
+        } else if (errCode === 'rate_limited') {
+          toast('发得太快了，慢一点')
+        }
+        break
+      }
+    }
+  }
+
+  // ------------------------------------------------------------ lifecycle
+
+  function sendJoin(): void {
+    socket?.send({
+      type: 'join',
+      guestId: identity.value.guestId,
+      name: identity.value.name || '访客',
+      password: joinPassword,
+    })
+  }
+
+  async function joinRoom(roomCode: string, password?: string): Promise<void> {
+    leaveRoom(false)
+    code.value = roomCode.toUpperCase()
+    joinPassword = password
+    status.value = 'connecting'
+    joinError.value = null
+    socket = new RoomSocket(
+      code.value,
+      handleFrame,
+      (sockStatus) => {
+        if (sockStatus === 'open') sendJoin()
+        if (sockStatus === 'closed' && status.value === 'joined') {
+          // Reconnecting: the socket retries on its own; the engine
+          // pauses local playback checks until welcome re-arrives.
+        }
+      },
+    )
+    socket.connect()
+  }
+
+  async function createAndJoin(name?: string, password?: string): Promise<string> {
+    const created = await createRoom({
+      guestId: identity.value.guestId,
+      hostName: identity.value.name || '访客',
+      name,
+      password,
+    })
+    await joinRoom(created.code, password)
+    return created.code
+  }
+
+  function leaveRoom(pausePlayer = true): void {
+    socket?.close()
+    socket = null
+    stopEngine()
+    status.value = 'idle'
+    code.value = null
+    playback.value = null
+    queue.value = []
+    members.value = []
+    chatLog.value = []
+    pendingRequest.value = null
+    panelOpen.value = false
+    appliedItemId.value = null
+    appliedQueueSig.value = ''
+    if (audioRef.value) audioRef.value.playbackRate = 1
+    if (pausePlayer) usePlayerStore().pause()
+  }
+
+  function setName(name: string): void {
+    identity.value = { ...identity.value, name: name.trim().slice(0, 24) }
+    saveGuestIdentity(identity.value)
+    if (active.value) socket?.send({ type: 'rename', name: identity.value.name })
+  }
+
+  // ------------------------------------------------------------ intents
+  // Called by the player's own controls while a room is active: the
+  // room, not the local player, decides what happens.
+
+  function intentTogglePlay(): void {
+    if (!playback.value) return
+    if (canControl.value) {
+      socket?.send({ type: 'toggle_play', playing: !playback.value.isPlaying })
+    } else {
+      toast('播放控制在房主手里，可以聊天里喊一声')
+    }
+  }
+
+  function intentSkip(): void {
+    if (canControl.value) {
+      socket?.send({ type: 'skip' })
+    } else if (!myPendingRequest.value) {
+      socket?.send({ type: 'request', kind: 'skip' })
+      toast('已申请切歌，等待房主批准')
+    }
+  }
+
+  function intentPrev(): void {
+    if (!playback.value) return
+    const idx = queue.value.findIndex((q) => q.id === playback.value!.itemId)
+    const prev = queue.value[idx - 1]
+    if (!prev) return
+    if (canControl.value) {
+      socket?.send({ type: 'play_item', itemId: prev.id })
+    } else {
+      toast('只有房主可以切到上一首')
+    }
+  }
+
+  function intentSeek(positionSec: number): void {
+    if (canControl.value) {
+      socket?.send({ type: 'seek', positionSec })
+    } else if (!myPendingRequest.value) {
+      socket?.send({ type: 'request', kind: 'jump', positionSec })
+      toast('已申请跳进度，等待房主批准')
+    }
+  }
+
+  function intentPlayItem(itemId: string): void {
+    if (canControl.value) {
+      socket?.send({ type: 'play_item', itemId })
+    } else {
+      toast('只有房主可以指定播放')
+    }
+  }
+
+  function intentPickIndex(index: number): void {
+    const item = queue.value[index]
+    if (item) intentPlayItem(item.id)
+  }
+
+  // ------------------------------------------------------------ reports & actions
+
+  function reportFinish(): void {
+    if (playback.value?.itemId) {
+      socket?.send({ type: 'finish', itemId: playback.value.itemId })
+    }
+  }
+
+  function reportPlayError(): void {
+    if (playback.value?.itemId) {
+      socket?.send({ type: 'play_error', itemId: playback.value.itemId })
+    }
+    if (audioRef.value && !audioRef.value.paused) audioRef.value.pause()
+  }
+
+  function reportDuration(durationSec: number): void {
+    if (playback.value?.itemId && playback.value.durationSec === null) {
+      socket?.send({
+        type: 'duration',
+        itemId: playback.value.itemId,
+        durationSec: Math.round(durationSec),
+      })
+    }
+  }
+
+  function addSongs(
+    songs: Array<{
+      ref: string
+      title: string
+      artist?: string
+      cover?: string
+      durationSec?: number | null
+    }>,
+  ): void {
+    socket?.send({ type: 'add_songs', songs })
+  }
+
+  function removeSong(itemId: string): void {
+    socket?.send({ type: 'remove_song', itemId })
+  }
+
+  function moveSong(itemId: string, toIndex: number): void {
+    socket?.send({ type: 'move_song', itemId, toIndex })
+  }
+
+  function sendChat(text: string): void {
+    socket?.send({ type: 'send_chat', text })
+  }
+
+  function resolveRequest(accept: boolean): void {
+    socket?.send({ type: 'resolve_request', accept })
+  }
+
+  function updateSettings(patch: Record<string, unknown>): void {
+    socket?.send({ type: 'room_settings', patch })
+  }
+
+  return {
+    identity,
+    status,
+    joinError,
+    code,
+    roomName,
+    hasPassword,
+    settings,
+    members,
+    queue,
+    playback,
+    chatLog,
+    pendingRequest,
+    panelOpen,
+    panelTab,
+    toasts,
+    selfId,
+    isOwner,
+    canControl,
+    active,
+    currentItem,
+    onlineCount,
+    myPendingRequest,
+    expectedPosition,
+    joinRoom,
+    createAndJoin,
+    leaveRoom,
+    setName,
+    toast,
+    intentTogglePlay,
+    intentSkip,
+    intentPrev,
+    intentSeek,
+    intentPlayItem,
+    intentPickIndex,
+    reportFinish,
+    reportPlayError,
+    reportDuration,
+    addSongs,
+    removeSong,
+    moveSong,
+    sendChat,
+    resolveRequest,
+    updateSettings,
+  }
+})

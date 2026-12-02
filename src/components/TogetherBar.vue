@@ -1,0 +1,223 @@
+<script setup lang="ts">
+// Listen Together — the always-visible room layer at App level:
+// a slim status bar under the title (room code, owner badge, member
+// avatars, online count), the owner's approval pill for member
+// control requests, and the transient feedback capsules borrowed
+// from openmusic ("X 点了《歌》" floats by instead of opening chat).
+import { computed } from 'vue'
+import { useRouter } from 'vue-router'
+import { useTogetherStore } from '../store/togetherStore'
+
+const together = useTogetherStore()
+const router = useRouter()
+
+const visibleMembers = computed(() => together.members.slice(0, 4))
+const extraMembers = computed(() => Math.max(0, together.members.length - visibleMembers.value.length))
+
+async function copyLink(): Promise<void> {
+  const url = `${window.location.origin}/together/${together.code}`
+  try {
+    await navigator.clipboard.writeText(url)
+    together.toast('邀请链接已复制')
+  } catch {
+    together.toast(url)
+  }
+}
+
+function openPanel(): void {
+  together.panelOpen = !together.panelOpen
+  if (together.panelOpen && !window.location.pathname.startsWith('/album') && window.location.pathname !== '/playing' && !window.location.pathname.startsWith('/together/')) {
+    void router.push('/playing')
+  }
+}
+</script>
+
+<template>
+  <div v-if="together.active" class="together-layer">
+    <div class="room-bar">
+      <span class="room-dot" />
+      <span class="room-code">{{ together.code }}</span>
+      <span class="room-name">{{ together.roomName }}</span>
+      <span v-if="together.isOwner" class="owner-badge">房主</span>
+      <span class="room-avatars">
+        <span
+          v-for="m in visibleMembers"
+          :key="m.guestId"
+          class="room-avatar"
+          :class="{ offline: !m.online }"
+          :title="m.name"
+        >{{ (m.name || '客').slice(0, 1) }}</span>
+        <span v-if="extraMembers" class="room-avatar more">+{{ extraMembers }}</span>
+      </span>
+      <span class="room-count">{{ together.onlineCount }} 人在线</span>
+      <button class="bar-btn" @click="copyLink">复制链接</button>
+      <button class="bar-btn" @click="openPanel">{{ together.panelOpen ? '收起' : '房间' }}</button>
+      <button class="bar-btn danger" @click="together.leaveRoom()">离开</button>
+    </div>
+
+    <div v-if="together.pendingRequest && together.isOwner" class="approve-pill">
+      <span>{{ together.pendingRequest.name }} 申请{{ together.pendingRequest.kind === 'skip' ? '切歌' : '跳进度' }}</span>
+      <button class="approve-yes" @click="together.resolveRequest(true)">批准</button>
+      <button class="approve-no" @click="together.resolveRequest(false)">拒绝</button>
+    </div>
+    <div v-else-if="together.myPendingRequest" class="approve-pill waiting">
+      <span>已申请{{ together.pendingRequest?.kind === 'skip' ? '切歌' : '跳进度' }}，等待房主批准…</span>
+    </div>
+
+    <div class="together-toasts">
+      <p v-for="t in together.toasts" :key="t.id" class="together-toast">{{ t.text }}</p>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.together-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1200;
+}
+.room-bar {
+  pointer-events: auto;
+  position: absolute;
+  top: 122px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  max-width: calc(100vw - 24px);
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(12, 12, 15, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(12px);
+  color: #e8e6e1;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.room-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #3ecf6e;
+  box-shadow: 0 0 8px rgba(62, 207, 110, 0.8);
+  flex: none;
+}
+.room-code {
+  font-family: ui-monospace, monospace;
+  color: #ff5a52;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+.room-name {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.owner-badge {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(240, 200, 90, 0.65);
+  color: #f0c85a;
+  font-size: 11px;
+}
+.room-avatars {
+  display: inline-flex;
+  align-items: center;
+}
+.room-avatar {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #3a3f4a;
+  border: 1.5px solid rgba(12, 12, 15, 0.9);
+  color: #fff;
+  font-size: 10.5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: -5px;
+}
+.room-avatar:first-child { margin-left: 0; }
+.room-avatar.offline { opacity: 0.45; }
+.room-avatar.more { background: #26262c; font-size: 9.5px; }
+.room-count { color: rgba(232, 230, 225, 0.65); }
+.bar-btn {
+  flex: none;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #e8e6e1;
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.bar-btn:hover { background: rgba(255, 255, 255, 0.14); }
+.bar-btn.danger { color: #ff8a84; }
+.approve-pill {
+  pointer-events: auto;
+  position: absolute;
+  top: 162px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(24, 20, 12, 0.88);
+  border: 1px solid rgba(240, 200, 90, 0.4);
+  color: #f3e9c8;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.approve-pill button {
+  border-radius: 999px;
+  padding: 3px 11px;
+  font-size: 12px;
+  cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+.approve-yes { background: #c8372d; color: #fff; border-color: transparent; }
+.approve-no { background: transparent; color: #f3e9c8; }
+.approve-pill.waiting {
+  background: rgba(12, 12, 15, 0.8);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: rgba(232, 230, 225, 0.8);
+}
+.together-toasts {
+  position: absolute;
+  bottom: 92px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.together-toast {
+  margin: 0;
+  padding: 6px 16px;
+  border-radius: 999px;
+  background: rgba(10, 10, 12, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #f0eee9;
+  font-size: 13px;
+  animation: toast-in 0.25s ease;
+  white-space: nowrap;
+  max-width: calc(100vw - 32px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+@media (max-width: 767px) {
+  .room-bar { top: 108px; gap: 6px; padding: 5px 9px; font-size: 12px; }
+  .room-name { display: none; }
+  .approve-pill { top: 146px; }
+}
+</style>

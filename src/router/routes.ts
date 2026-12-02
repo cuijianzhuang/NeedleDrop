@@ -1,6 +1,8 @@
 import type { RouteRecordRaw } from 'vue-router'
 import AlbumBrowse from '../views/AlbumBrowse.vue'
 import AlbumPlayer from '../views/AlbumPlayer.vue'
+import TogetherHome from '../views/TogetherHome.vue'
+import TogetherRoom from '../views/TogetherRoom.vue'
 import About from '../views/About.vue'
 import { useLibraryStore } from '../store/libraryStore'
 
@@ -38,6 +40,23 @@ export const routes: Readonly<RouteRecordRaw[]> = [
     path: '/playing',
     name: 'NowPlaying',
     component: AlbumPlayer,
+    beforeEnter: async (_to, _from, next) => {
+      await ensureLibrary()
+      next()
+    }
+  },
+  {
+    // Listen Together: landing (create / join / recent rooms).
+    path: '/together',
+    name: 'TogetherHome',
+    component: TogetherHome
+  },
+  {
+    // A room link lands on the player with the room joined; the
+    // room engine drives the ordinary player from there.
+    path: '/together/:code',
+    name: 'TogetherRoom',
+    component: TogetherRoom,
     beforeEnter: async (_to, _from, next) => {
       await ensureLibrary()
       next()
