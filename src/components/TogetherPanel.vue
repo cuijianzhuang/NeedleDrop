@@ -11,6 +11,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useTogetherStore } from '../store/togetherStore'
 import { useLibraryStore } from '../store/libraryStore'
 import { useSiteStore } from '../store/siteStore'
+import { roomSourceBadge } from '../services/togetherService'
 import { neteaseApi } from '../services/neteaseService'
 import {
   sourceApi,
@@ -173,6 +174,28 @@ function addLibrarySong(albumId: string, artist: string, cover: string, song: { 
   addedRefs.value = new Set([...addedRefs.value, ref])
 }
 
+// ------------------------------------------------------------ owner extras
+
+const announcementDraft = ref('')
+const passwordDraft = ref('')
+function saveAnnouncement(): void {
+  together.updateSettings({ announcement: announcementDraft.value })
+}
+function savePassword(): void {
+  together.updateSettings({ password: passwordDraft.value } as Record<string, unknown>)
+  passwordDraft.value = ''
+}
+function onTransfer(member: { guestId: string; name: string }): void {
+  if (window.confirm(`把房主转让给 ${member.name}？你将变为普通成员。`)) {
+    together.transferOwnership(member.guestId)
+  }
+}
+function onKick(member: { guestId: string; name: string }): void {
+  if (window.confirm(`把 ${member.name} 请出房间？对方可用房码重新加入。`)) {
+    together.kickMember(member.guestId)
+  }
+}
+
 // ------------------------------------------------------------ chat
 
 const chatInput = ref('')
@@ -310,6 +333,7 @@ function onSongCard(message: { songRef?: string }): void {
       </nav>
 
       <section v-if="together.panelTab === 'queue'" class="tp-body">
+        <p v-if="together.settings.announcement" class="tp-announce">📢 {{ together.settings.announcement }}</p>
         <p class="tp-now">
           <span v-if="together.currentItem">正在播放：{{ together.currentItem.title }}</span>
           <span v-else>房间空闲，点一首歌开始</span>
@@ -342,6 +366,7 @@ function onSongCard(message: { songRef?: string }): void {
               <span class="tp-song-title">{{ item.title }}</span>
               <span class="tp-song-meta">{{ item.artist }} · {{ item.requestedBy.name }} 点的歌</span>
             </span>
+            <span v-if="roomSourceBadge(item.ref)" class="tp-badge">{{ roomSourceBadge(item.ref) }}</span>
             <span class="tp-dur">{{ fmt(item.durationSec) }}</span>
             <span class="tp-actions" @click.stop>
               <button
@@ -407,6 +432,10 @@ function onSongCard(message: { songRef?: string }): void {
             </span>
             <span v-if="m.role === 'owner'" class="tp-owner-badge">房主</span>
             <span class="tp-online" :class="{ on: m.online }">{{ m.online ? '在线' : '离线' }}</span>
+            <span v-if="together.isOwner && m.guestId !== together.selfId" class="tp-actions">
+              <button title="转让房主" @click="onTransfer(m)">转让</button>
+              <button title="请出房间" @click="onKick(m)">请出</button>
+            </span>
           </li>
         </ul>
 
@@ -428,6 +457,29 @@ function onSongCard(message: { songRef?: string }): void {
               @change="together.updateSettings({ ownerOnlyRequest: ($event.target as HTMLInputElement).checked })"
             />
           </label>
+          <div class="tp-field">
+            <span>房间公告</span>
+            <div class="tp-field-row">
+              <input
+                v-model="announcementDraft"
+                maxlength="120"
+                :placeholder="together.settings.announcement || '写一句公告，显示在队列顶部'"
+              />
+              <button @click="saveAnnouncement">保存</button>
+            </div>
+          </div>
+          <div class="tp-field">
+            <span>房间密码</span>
+            <div class="tp-field-row">
+              <input
+                v-model="passwordDraft"
+                type="password"
+                autocomplete="new-password"
+                placeholder="输入新密码；留空并保存 = 清除密码"
+              />
+              <button @click="savePassword">保存</button>
+            </div>
+          </div>
           <div class="tp-mode">
             <span>播放模式</span>
             <div class="tp-mode-btns">
@@ -626,6 +678,49 @@ function onSongCard(message: { songRef?: string }): void {
   opacity: 0.75;
 }
 .tp-actions button:hover { opacity: 1; }
+.tp-announce {
+  margin: 2px 6px 10px;
+  padding: 7px 11px;
+  border-radius: 9px;
+  background: rgba(240, 200, 90, 0.1);
+  border: 1px solid rgba(240, 200, 90, 0.3);
+  color: #f3e2ac;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.tp-badge {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: rgba(236, 234, 229, 0.75);
+  font-size: 10.5px;
+}
+.tp-field { margin-top: 12px; font-size: 13px; }
+.tp-field-row { display: flex; gap: 7px; margin-top: 7px; }
+.tp-field-row input {
+  flex: 1;
+  min-width: 0;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-radius: 8px;
+  padding: 7px 11px;
+  color: #fff;
+  font-size: 13px;
+  outline: none;
+}
+.tp-field-row input:focus { border-color: rgba(229, 72, 77, 0.55); }
+.tp-field-row button {
+  flex: none;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #eceae5;
+  border-radius: 8px;
+  padding: 0 14px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
 .tp-empty, .tp-hint {
   margin: 18px 6px;
   font-size: 13px;

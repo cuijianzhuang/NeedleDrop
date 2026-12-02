@@ -79,7 +79,7 @@ export const useTogetherStore = defineStore('together', () => {
   const code = ref<string | null>(null)
   const roomName = ref('')
   const hasPassword = ref(false)
-  const settings = ref({ allowGuestControl: false, ownerOnlyRequest: false })
+  const settings = ref({ allowGuestControl: false, ownerOnlyRequest: false, announcement: '' })
   const members = ref<RoomMember[]>([])
   const queue = ref<RoomQueueItem[]>([])
   const playback = ref<RoomPlayback | null>(null)
@@ -92,6 +92,8 @@ export const useTogetherStore = defineStore('together', () => {
     at: number
   } | null>(null)
   const panelOpen = ref(false)
+  const lastKickedAt = ref(0)
+  const pureMode = ref(localStorage.getItem('needledrop:pure-mode') === '1')
   const panelTab = ref<'queue' | 'chat' | 'members'>('queue')
   const toasts = ref<Toast[]>([])
 
@@ -290,6 +292,12 @@ export const useTogetherStore = defineStore('together', () => {
         const meta = frame.meta as { name: string; hasPassword: boolean; settings: typeof settings.value }
         roomName.value = meta.name
         hasPassword.value = meta.hasPassword
+        if (
+          meta.settings.announcement &&
+          meta.settings.announcement !== settings.value.announcement
+        ) {
+          toast(`📢 ${meta.settings.announcement}`)
+        }
         settings.value = meta.settings
         members.value = frame.members as RoomMember[]
         queue.value = frame.queue as RoomQueueItem[]
@@ -342,9 +350,20 @@ export const useTogetherStore = defineStore('together', () => {
         const meta = frame.meta as { name: string; hasPassword: boolean; settings: typeof settings.value }
         roomName.value = meta.name
         hasPassword.value = meta.hasPassword
+        if (
+          meta.settings.announcement &&
+          meta.settings.announcement !== settings.value.announcement
+        ) {
+          toast(`📢 ${meta.settings.announcement}`)
+        }
         settings.value = meta.settings
         break
       }
+      case 'kicked':
+        toast('你已被房主请出房间')
+        leaveRoom()
+        lastKickedAt.value = Date.now()
+        break
       case 'notice':
         toast(String(frame.text ?? ''))
         break
@@ -535,6 +554,23 @@ export const useTogetherStore = defineStore('together', () => {
     socket?.send({ type: 'move_song', itemId, toIndex })
   }
 
+  function transferOwnership(targetId: string): void {
+    socket?.send({ type: 'transfer_ownership', targetId })
+  }
+
+  function kickMember(targetId: string): void {
+    socket?.send({ type: 'kick_member', targetId })
+  }
+
+  function setPureMode(on: boolean): void {
+    pureMode.value = on
+    try {
+      localStorage.setItem('needledrop:pure-mode', on ? '1' : '0')
+    } catch {
+      // Private mode etc. — the flag just won't persist.
+    }
+  }
+
   function sendChat(text: string): void {
     socket?.send({ type: 'send_chat', text })
   }
@@ -594,6 +630,11 @@ export const useTogetherStore = defineStore('together', () => {
     moveSong,
     sendChat,
     clearChat,
+    transferOwnership,
+    kickMember,
+    setPureMode,
+    lastKickedAt,
+    pureMode,
     resolveRequest,
     updateSettings,
   }

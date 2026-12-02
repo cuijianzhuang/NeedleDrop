@@ -34,7 +34,10 @@ function openPanel(): void {
 
 <template>
   <div v-if="together.active" class="together-layer">
-    <div class="room-bar">
+    <button v-if="together.pureMode" class="pure-exit" @click="together.setPureMode(false)">
+      退出纯净
+    </button>
+    <div v-if="!together.pureMode" class="room-bar">
       <span class="room-dot" />
       <span class="room-code">{{ together.code }}</span>
       <span class="room-name">{{ together.roomName }}</span>
@@ -50,21 +53,22 @@ function openPanel(): void {
         <span v-if="extraMembers" class="room-avatar more">+{{ extraMembers }}</span>
       </span>
       <span class="room-count">{{ together.onlineCount }} 人在线</span>
+      <button class="bar-btn" @click="together.setPureMode(true)">纯净</button>
       <button class="bar-btn" @click="copyLink">复制链接</button>
       <button class="bar-btn" @click="openPanel">{{ together.panelOpen ? '收起' : '房间' }}</button>
       <button class="bar-btn danger" @click="together.leaveRoom()">离开</button>
     </div>
 
-    <div v-if="together.pendingRequest && together.isOwner" class="approve-pill">
+    <div v-if="!together.pureMode && together.pendingRequest && together.isOwner" class="approve-pill">
       <span>{{ together.pendingRequest.name }} 申请{{ together.pendingRequest.kind === 'skip' ? '切歌' : '跳进度' }}</span>
       <button class="approve-yes" @click="together.resolveRequest(true)">批准</button>
       <button class="approve-no" @click="together.resolveRequest(false)">拒绝</button>
     </div>
-    <div v-else-if="together.myPendingRequest" class="approve-pill waiting">
+    <div v-else-if="!together.pureMode && together.myPendingRequest" class="approve-pill waiting">
       <span>已申请{{ together.pendingRequest?.kind === 'skip' ? '切歌' : '跳进度' }}，等待房主批准…</span>
     </div>
 
-    <div class="together-toasts">
+    <div v-if="!together.pureMode" class="together-toasts">
       <p v-for="t in together.toasts" :key="t.id" class="together-toast">{{ t.text }}</p>
     </div>
   </div>
@@ -220,4 +224,20 @@ function openPanel(): void {
   .room-name { display: none; }
   .approve-pill { top: 146px; }
 }
+.pure-exit {
+  position: fixed;
+  right: 14px;
+  bottom: 14px;
+  pointer-events: auto;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(10, 10, 12, 0.55);
+  backdrop-filter: blur(10px);
+  color: rgba(236, 234, 229, 0.85);
+  font-size: 12.5px;
+  cursor: pointer;
+  opacity: 0.55;
+}
+.pure-exit:hover { opacity: 1; }
 </style>

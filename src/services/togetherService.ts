@@ -81,6 +81,16 @@ export function forgetRoom(code: string): void {
 
 // ------------------------------------------------------------- REST
 
+/** Short source badge for a queue ref (openmusic-style row chips). */
+export function roomSourceBadge(ref: string): string {
+  if (ref.startsWith('netease:')) return '网易云'
+  if (ref.startsWith('tencent:')) return 'QQ'
+  if (ref.startsWith('qishui:')) return '汽水'
+  if (ref.startsWith('kugou:')) return '酷狗'
+  if (ref.startsWith('library:')) return '曲库'
+  return ''
+}
+
 export interface RoomInfo {
   exists: boolean
   code: string

@@ -31,6 +31,13 @@ onMounted(() => {
 })
 
 watch(
+  () => together.lastKickedAt,
+  (at) => {
+    if (at) void router.replace('/together')
+  },
+)
+
+watch(
   () => together.joinError,
   (err) => {
     if (err === 'bad_password' || err === 'room_full') {
