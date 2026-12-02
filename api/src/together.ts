@@ -309,6 +309,9 @@ export class TogetherRoom {
       case 'skip':
         result = core.skip(guestId, now)
         break
+      case 'play_item':
+        result = core.playItem(guestId, String(msg.itemId ?? ''), now)
+        break
       case 'request':
         result = core.requestAction(
           guestId,

@@ -434,6 +434,15 @@ export class RoomCore {
     return this.advance(now, true)
   }
 
+  /** Jump straight to a queue item (queue-row click by a controller). */
+  playItem(guestId: string, itemId: string, now: number): CoreResult {
+    if (!this.canControl(guestId)) return err('forbidden')
+    const item = this.queue.find((q) => q.id === itemId)
+    if (!item) return err('not_found')
+    this.startItem(item, now, true)
+    return ok([this.stateFrame(now)])
+  }
+
   /** Advance to the next unplayed item per the play mode. */
   private advance(now: number, manual: boolean): CoreResult {
     const curIdx = this.currentIndex()
