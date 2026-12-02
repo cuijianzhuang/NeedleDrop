@@ -1645,7 +1645,11 @@ onUnmounted(() => {
   max-width: 94vw;
   gap: 8px 12px;
   padding: 0;
-  margin-top: 28px;
+  /* Tucked up under the stage: at 28px the seam between the
+     record's underside and the deck read as a dead band across
+     the whole artwork. 14px keeps a breath of clearance for the
+     rotated cover's dipped corner and the disc's drop shadow. */
+  margin-top: 14px;
   box-sizing: border-box;
   position: relative; /* Provide a reference point for absolutely positioned inner elements */
   min-height: 60px; /* Ensure height is sufficient to contain the info container */
