@@ -49,6 +49,7 @@ interface DurableObjectStorage {
   get<T = unknown>(key: string): Promise<T | undefined>
   put(key: string, value: unknown): Promise<void>
   deleteAll(): Promise<void>
+  deleteAlarm(): Promise<void>
 }
 
 interface DurableObjectState {
@@ -57,7 +58,6 @@ interface DurableObjectState {
   acceptWebSocket(ws: WebSocket): void
   getWebSockets(): WebSocket[]
   setAlarm(time: number): Promise<void>
-  deleteAlarm(): Promise<void>
 }
 
 interface WebSocket {
