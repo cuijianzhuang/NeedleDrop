@@ -70,10 +70,10 @@ export class TogetherRoom {
       const current = this.core.currentItem()
       await this.env.DB.prepare(
         `UPDATE together_rooms
-            SET member_count = ?, current_title = ?, last_active_at = datetime('now')
+            SET member_count = ?, current_title = ?, last_active_at = ?
           WHERE code = ? AND closed_at IS NULL`,
       )
-        .bind(this.onlineIds().size, current?.title ?? '', this.core.meta.code)
+        .bind(this.onlineIds().size, current?.title ?? '', Date.now(), this.core.meta.code)
         .run()
     } catch {
       // The registry is a coarse index for the admin list; a failed
@@ -85,10 +85,10 @@ export class TogetherRoom {
     if (!this.core) return
     try {
       await this.env.DB.prepare(
-        `UPDATE together_rooms SET closed_at = datetime('now'), member_count = 0
+        `UPDATE together_rooms SET closed_at = ?, member_count = 0
           WHERE code = ?`,
       )
-        .bind(this.core.meta.code)
+        .bind(Date.now(), this.core.meta.code)
         .run()
     } catch {
       // See syncRegistry.
@@ -140,7 +140,7 @@ export class TogetherRoom {
       await this.state.setAlarm(this.shell.lastSocketGoneAt + EMPTY_DESTROY_MS)
       return
     }
-    if (now) await this.state.deleteAlarm()
+    if (now) await this.state.storage.deleteAlarm()
   }
 
   // ---- HTTP surface (called by the Worker handler) ----------------------------
@@ -216,7 +216,7 @@ export class TogetherRoom {
       this.core = null
       this.shell = { leaves: {}, lastSocketGoneAt: null }
       await this.state.storage.deleteAll()
-      await this.state.deleteAlarm()
+      await this.state.storage.deleteAlarm()
       return Response.json({ ok: true })
     }
 
@@ -308,6 +308,9 @@ export class TogetherRoom {
         break
       case 'skip':
         result = core.skip(guestId, now)
+        break
+      case 'play_item':
+        result = core.playItem(guestId, String(msg.itemId ?? ''), now)
         break
       case 'request':
         result = core.requestAction(
@@ -482,7 +485,7 @@ export class TogetherRoom {
       this.core = null
       this.shell = { leaves: {}, lastSocketGoneAt: null }
       await this.state.storage.deleteAll()
-      await this.state.deleteAlarm()
+      await this.state.storage.deleteAlarm()
       return
     }
     await this.scheduleAlarm()

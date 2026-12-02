@@ -61,7 +61,7 @@ CREATE TABLE IF NOT EXISTS together_rooms (
   owner_name TEXT NOT NULL DEFAULT '',
   member_count INTEGER NOT NULL DEFAULT 0,
   current_title TEXT NOT NULL DEFAULT '',
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  last_active_at TEXT NOT NULL DEFAULT (datetime('now')),
-  closed_at TEXT
+  created_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now') * 1000),
+  last_active_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now') * 1000),
+  closed_at INTEGER
 );

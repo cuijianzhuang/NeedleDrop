@@ -18,6 +18,9 @@
   </div>
   
   <!-- Footer area - fixed at the bottom -->
+  <TogetherBar v-if="!isAdmin" />
+  <TogetherPanel v-if="!isAdmin" />
+
   <div v-if="!isAdmin" class="footer public-ui">
     <div class="flex items-center footer-row">
       <template v-if="siteStore.hasStats">
@@ -59,6 +62,7 @@
       <nav class="footer-nav">
         <router-link to="/about" class="footer-link">about</router-link>
         <router-link v-if="siteStore.config.neteaseEnabled" to="/netease" class="footer-link">音乐搜索</router-link>
+        <router-link v-if="siteStore.config.togetherEnabled" to="/together" class="footer-link">一起听</router-link>
         <router-link to="/admin" class="footer-link">管理</router-link>
       </nav>
     </div>
@@ -83,6 +87,8 @@ const isAdmin = computed(() => route.path.startsWith('/admin'));
 import { useSiteStore } from './store/siteStore';
 import { useLibraryStore } from './store/libraryStore';
 import TransitionOverlay from './components/TransitionOverlay.vue';
+import TogetherBar from './components/TogetherBar.vue';
+import TogetherPanel from './components/TogetherPanel.vue';
 import { audioRef, scratchSoundRef } from './utils/audioElements';
 import scratchSound from './assets/scratch.m4a';
 

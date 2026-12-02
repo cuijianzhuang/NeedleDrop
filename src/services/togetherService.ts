@@ -1,0 +1,188 @@
+// Listen Together — guest identity, REST calls and the room WebSocket.
+//
+// Identity is deliberately account-free (the site has no user system):
+// a random UUID per browser plus a self-chosen nickname, both kept in
+// localStorage. The room protocol itself lives server-side in
+// api/src/togetherCore.ts; this client speaks its JSON frames.
+
+export interface GuestIdentity {
+  guestId: string
+  name: string
+}
+
+const GUEST_KEY = 'needledrop:guest'
+const RECENT_KEY = 'needledrop:recent-rooms'
+
+export function loadGuestIdentity(): GuestIdentity {
+  try {
+    const raw = localStorage.getItem(GUEST_KEY)
+    if (raw) {
+      const parsed = JSON.parse(raw) as GuestIdentity
+      if (parsed.guestId) return { guestId: parsed.guestId, name: parsed.name ?? '' }
+    }
+  } catch {
+    // Corrupt storage: fall through and mint a fresh identity.
+  }
+  const identity: GuestIdentity = {
+    guestId:
+      typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID()
+        : `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`,
+    name: '',
+  }
+  saveGuestIdentity(identity)
+  return identity
+}
+
+export function saveGuestIdentity(identity: GuestIdentity): void {
+  try {
+    localStorage.setItem(GUEST_KEY, JSON.stringify(identity))
+  } catch {
+    // Private mode etc.: identity just won't persist.
+  }
+}
+
+export interface RecentRoom {
+  code: string
+  name: string
+  at: number
+}
+
+export function listRecentRooms(): RecentRoom[] {
+  try {
+    const raw = localStorage.getItem(RECENT_KEY)
+    if (raw) return JSON.parse(raw) as RecentRoom[]
+  } catch {
+    // ignore
+  }
+  return []
+}
+
+export function rememberRoom(code: string, name: string): void {
+  const rooms = listRecentRooms().filter((r) => r.code !== code)
+  rooms.unshift({ code, name, at: Date.now() })
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify(rooms.slice(0, 6)))
+  } catch {
+    // ignore
+  }
+}
+
+export function forgetRoom(code: string): void {
+  try {
+    localStorage.setItem(
+      RECENT_KEY,
+      JSON.stringify(listRecentRooms().filter((r) => r.code !== code)),
+    )
+  } catch {
+    // ignore
+  }
+}
+
+// ------------------------------------------------------------- REST
+
+export interface RoomInfo {
+  exists: boolean
+  code: string
+  name: string
+  hasPassword: boolean
+  memberCount: number
+  currentTitle: string
+  isPlaying: boolean
+}
+
+export async function createRoom(input: {
+  guestId: string
+  hostName: string
+  name?: string
+  password?: string
+}): Promise<{ code: string }> {
+  const res = await fetch('/api/together/rooms', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  })
+  const data = (await res.json()) as { code?: string; error?: string }
+  if (!res.ok || !data.code) throw new Error(data.error ?? 'create_failed')
+  return { code: data.code }
+}
+
+export async function fetchRoomInfo(code: string): Promise<RoomInfo | null> {
+  const res = await fetch(`/api/together/rooms/${encodeURIComponent(code)}`)
+  if (!res.ok) return null
+  return (await res.json()) as RoomInfo
+}
+
+// ------------------------------------------------------------- WebSocket
+
+export type RoomFrame = { type: string; [key: string]: unknown }
+export type SocketStatus = 'connecting' | 'open' | 'closed'
+
+export class RoomSocket {
+  private ws: WebSocket | null = null
+  private closedByUs = false
+  private reconnectDelay = 1000
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null
+
+  constructor(
+    private code: string,
+    private onFrame: (frame: RoomFrame) => void,
+    private onStatus: (status: SocketStatus) => void,
+  ) {}
+
+  connect(): void {
+    this.closedByUs = false
+    this.open()
+  }
+
+  private open(): void {
+    this.onStatus('connecting')
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+    const ws = new WebSocket(
+      `${proto}//${window.location.host}/api/together/rooms/${this.code}/ws`,
+    )
+    this.ws = ws
+    ws.addEventListener('open', () => {
+      this.reconnectDelay = 1000
+      this.onStatus('open')
+    })
+    ws.addEventListener('message', (ev) => {
+      try {
+        this.onFrame(JSON.parse(String(ev.data)) as RoomFrame)
+      } catch {
+        // Malformed frame: ignore.
+      }
+    })
+    ws.addEventListener('close', () => {
+      this.onStatus('closed')
+      if (!this.closedByUs) {
+        this.reconnectTimer = setTimeout(() => this.open(), this.reconnectDelay)
+        this.reconnectDelay = Math.min(this.reconnectDelay * 2, 10_000)
+      }
+    })
+    ws.addEventListener('error', () => {
+      try {
+        ws.close()
+      } catch {
+        // Already closed.
+      }
+    })
+  }
+
+  send(frame: RoomFrame): void {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify(frame))
+    }
+  }
+
+  close(): void {
+    this.closedByUs = true
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer)
+    try {
+      this.ws?.close()
+    } catch {
+      // Already closed.
+    }
+    this.ws = null
+  }
+}

@@ -16,6 +16,7 @@ import {
   type NeteaseAccountPublic,
   type PublishState,
   type PublishVersion,
+  type TogetherRoomRow,
 } from '../services/adminApi'
 import AdminSelect from '../components/AdminSelect.vue'
 import {
@@ -29,7 +30,7 @@ import { neteaseApi, parseNeteaseLink, type NeteaseCollection } from '../service
 import { getSiteConfig, resolveMediaUrl } from '../config/site'
 
 type Phase = 'loading' | 'unconfigured' | 'setup' | 'login' | 'ready'
-type Tab = 'library' | 'import' | 'settings' | 'services' | 'publish' | 'audit'
+type Tab = 'library' | 'import' | 'settings' | 'services' | 'together' | 'publish' | 'audit'
 
 const route = useRoute()
 const phase = ref<Phase>('loading')
@@ -39,6 +40,7 @@ const SECTION_TITLES: Record<Tab, string> = {
   import: '导入音乐',
   settings: '站点设置',
   services: '集成服务',
+  together: '一起听',
   publish: '发布与版本',
   audit: '审计日志',
 }
@@ -127,6 +129,7 @@ const CONFIG_FIELDS: { key: string; label: string; hint?: string; options?: { va
   { key: 'playerSkin', label: '播放器皮肤', hint: '手机端始终 iPod', options: [{ value: 'vinyl', label: '黑胶唱机' }, { value: 'ipod', label: 'iPod' }] },
   { key: 'wheelColor', label: 'iPod 滚轮色', hint: '点色块选色，或直接填 #rrggbb', color: true },
   { key: 'neteaseEnabled', label: '网易云对接', hint: '搜索页与导入', options: [{ value: 'true', label: '开启' }, { value: 'false', label: '关闭' }] },
+  { key: 'togetherEnabled', label: '一起听', hint: '关闭后前台入口隐藏、开房接口拒绝', options: [{ value: 'true', label: '开启' }, { value: 'false', label: '关闭' }] },
   { key: 'sourceAutoSync', label: '在线专辑自动更新', hint: '每日凌晨同步并发布', options: [{ value: 'true', label: '开启' }, { value: 'false', label: '关闭' }] },
   { key: 'statsApiUrl', label: '统计接口地址' },
   { key: 'umamiSrc', label: 'Umami 脚本地址' },
@@ -298,8 +301,7 @@ async function loadAll() {
   }
   const v = await run(() => adminApi.versions())
   if (v) versions.value = v.versions
-  const a = await run(() => adminApi.audit())
-  if (a) auditEntries.value = a.entries
+  await loadAudit()
   void loadNeAccounts()
   void loadMeting()
   void loadUmami()
@@ -412,6 +414,25 @@ function onTrackUpload(event: Event, index: number) {
       if (!track.title) track.title = file.name.replace(/\.[^.]+$/, '')
     })
   }
+}
+
+async function loadAudit() {
+  const a = await run(() => adminApi.audit())
+  if (a) auditEntries.value = a.entries
+}
+
+const togetherRooms = ref<TogetherRoomRow[]>([])
+async function loadTogetherRooms() {
+  const data = await adminApi.togetherRooms().catch(() => null)
+  if (data) togetherRooms.value = data.rooms
+}
+async function closeTogetherRoom(code: string) {
+  if (!window.confirm(`关闭房间 ${code}？房间内所有人会被断开。`)) return
+  await run(() => adminApi.closeTogetherRoom(code), `房间 ${code} 已关闭`)
+  await loadTogetherRooms()
+}
+function fmtRoomTime(ms: number): string {
+  return ms ? new Date(ms).toLocaleString('zh-CN', { hour12: false }) : '—'
 }
 
 async function saveConfig() {
@@ -904,8 +925,9 @@ onMounted(() => {
           <button :class="{ active: tab === 'import' }" @click="tab = 'import'">导入音乐</button>
           <button :class="{ active: tab === 'settings' }" @click="tab = 'settings'">站点设置</button>
           <button :class="{ active: tab === 'services' }" @click="tab = 'services'">集成服务</button>
+          <button :class="{ active: tab === 'together' }" @click="tab = 'together'; loadTogetherRooms()">一起听</button>
           <button :class="{ active: tab === 'publish' }" @click="tab = 'publish'">发布与版本</button>
-          <button :class="{ active: tab === 'audit' }" @click="tab = 'audit'">审计日志</button>
+          <button :class="{ active: tab === 'audit' }" @click="tab = 'audit'; loadAudit()">审计日志</button>
         </nav>
         <button class="ghost nav-logout" @click="doLogout">退出登录</button>
       </aside>
@@ -1231,6 +1253,40 @@ onMounted(() => {
           </tbody>
         </table>
       </div>
+      </div>
+
+      <!-- Together section: feature toggle + live room management. -->
+      <div v-else-if="tab === 'together'" class="section-wide">
+        <div class="card">
+          <h4 style="margin-top: 0">一起听开关</h4>
+          <p class="hint">关闭后前台页脚入口隐藏、开房接口拒绝新房间（已开的房间不受影响）。保存后还需发布才对前台生效。</p>
+          <div class="cfg-field" style="max-width: 320px">
+            <label>一起听</label>
+            <AdminSelect v-model="draft.config['togetherEnabled']" :options="[{ value: 'true', label: '开启' }, { value: 'false', label: '关闭' }]" block />
+          </div>
+          <button class="primary" :disabled="busy" @click="saveConfig">保存配置</button>
+        </div>
+        <div class="card">
+          <h4 style="margin-top: 0">当前房间 <button class="ghost" :disabled="busy" @click="loadTogetherRooms">刷新</button></h4>
+          <div class="audit-scroll">
+            <table class="admin-tracks audit-table">
+              <thead><tr><th>房码</th><th>房名</th><th>房主</th><th>人数</th><th>正在播放</th><th>最近活跃</th><th></th></tr></thead>
+              <tbody>
+                <tr v-for="room in togetherRooms" :key="room.code">
+                  <td style="font-family: ui-monospace, monospace">{{ room.code }}</td>
+                  <td>{{ room.name }}</td>
+                  <td>{{ room.ownerName }}</td>
+                  <td>{{ room.memberCount }}</td>
+                  <td>{{ room.currentTitle || '—' }}</td>
+                  <td>{{ fmtRoomTime(room.lastActiveAt) }}</td>
+                  <td><button class="ghost danger" :disabled="busy" @click="closeTogetherRoom(room.code)">关闭房间</button></td>
+                </tr>
+                <tr v-if="!togetherRooms.length"><td colspan="7" class="hint">现在没有进行中的房间</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="hint">关闭房间会断开房内所有连接并解散房间，操作记入审计日志。</p>
+        </div>
       </div>
 
       <!-- Audit section -->
