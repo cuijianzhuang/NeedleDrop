@@ -619,7 +619,10 @@ export class RoomCore {
   clearChat(guestId: string, now: number): CoreResult {
     if (!this.isOwner(guestId)) return err('forbidden')
     this.chatLog = []
-    return ok([this.systemChat('房主清空了聊天记录', now)])
+    return ok([
+      { to: 'all', msg: { type: 'chat_cleared' } },
+      this.systemChat('房主清空了聊天记录', now),
+    ])
   }
 
   // ---- persistence --------------------------------------------------------------

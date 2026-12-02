@@ -1,15 +1,26 @@
 <script setup lang="ts">
 // Listen Together — the room panel. It reuses the player panel's
 // shell position (right side, same top/width language as the
-// tracks/lyrics panel) with two tabs for this batch: the shared
-// queue and the member list with the owner's room settings.
+// tracks/lyrics panel) with three tabs — queue, chat, members —
+// plus a song-request view (search across the four sources, or
+// pick from the site library) reached from the header.
 // Queue rows borrow openmusic's row language: the current item is
 // highlighted with a dancing equalizer, every row credits who
 // requested it, and controllers get row-end actions.
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useTogetherStore } from '../store/togetherStore'
+import { useLibraryStore } from '../store/libraryStore'
+import { useSiteStore } from '../store/siteStore'
+import { neteaseApi } from '../services/neteaseService'
+import {
+  sourceApi,
+  SOURCE_LABELS,
+  type SourceServer,
+} from '../services/sourceService'
 
 const together = useTogetherStore()
+const libraryStore = useLibraryStore()
+const siteStore = useSiteStore()
 
 const nowTick = ref(Date.now())
 const ticker = setInterval(() => {
@@ -36,7 +47,8 @@ const currentTimeText = computed(() => {
   return fmt(together.expectedPosition())
 })
 
-// Drag reorder (owner only), mirroring the admin track drag.
+// ------------------------------------------------------------ queue actions
+
 const dragId = ref<string | null>(null)
 function onDragStart(itemId: string): void {
   if (together.isOwner) dragId.value = itemId
@@ -49,6 +61,155 @@ function onDrop(toIndex: number): void {
 function canRemove(item: { requestedBy: { guestId: string } }): boolean {
   return together.isOwner || item.requestedBy.guestId === together.selfId
 }
+
+const flashId = ref<string | null>(null)
+function locateItem(itemId: string): void {
+  together.panelTab = 'queue'
+  flashId.value = itemId
+  void nextTick(() => {
+    document
+      .querySelector(`.tp-row[data-item="${itemId}"]`)
+      ?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    setTimeout(() => {
+      flashId.value = null
+    }, 1600)
+  })
+}
+
+// ------------------------------------------------------------ request view
+
+const showRequest = ref(false)
+type RequestSource = 'library' | 'netease' | SourceServer
+const requestSource = ref<RequestSource>('netease')
+const keywords = ref('')
+const searching = ref(false)
+const searchError = ref('')
+const addedRefs = ref<Set<string>>(new Set())
+
+interface PickRow {
+  ref: string
+  title: string
+  artist: string
+  cover: string
+  durationSec: number | null
+}
+const results = ref<PickRow[]>([])
+
+const sourceTabs = computed<Array<{ key: RequestSource; label: string }>>(() => {
+  const tabs: Array<{ key: RequestSource; label: string }> = [
+    { key: 'netease', label: '网易云' },
+  ]
+  if (siteStore.config.metingApiUrl) {
+    tabs.push(
+      { key: 'tencent', label: SOURCE_LABELS.tencent },
+      { key: 'qishui', label: SOURCE_LABELS.qishui },
+      { key: 'kugou', label: SOURCE_LABELS.kugou },
+    )
+  }
+  tabs.push({ key: 'library', label: '曲库' })
+  return tabs
+})
+
+async function runSearch(): Promise<void> {
+  const kw = keywords.value.trim()
+  if (!kw || requestSource.value === 'library') return
+  searching.value = true
+  searchError.value = ''
+  try {
+    if (requestSource.value === 'netease') {
+      const data = await neteaseApi.searchSongs(kw)
+      results.value = data.songs.map((s) => ({
+        ref: `netease:${s.id}`,
+        title: s.name,
+        artist: s.artists,
+        cover: s.cover,
+        durationSec: s.duration || null,
+      }))
+    } else {
+      const server = requestSource.value
+      const data = await sourceApi.searchSongs(server, kw)
+      results.value = data.songs.map((s) => ({
+        ref: `${server}:${s.id}`,
+        title: s.name,
+        artist: s.artists,
+        cover: s.cover,
+        durationSec: s.duration || null,
+      }))
+    }
+    if (!results.value.length) searchError.value = '没有找到，换个关键词试试'
+  } catch {
+    searchError.value = '搜索失败，稍后再试'
+    results.value = []
+  } finally {
+    searching.value = false
+  }
+}
+
+function addPick(row: PickRow): void {
+  together.addSongs([
+    {
+      ref: row.ref,
+      title: row.title,
+      artist: row.artist,
+      cover: row.cover,
+      durationSec: row.durationSec,
+    },
+  ])
+  addedRefs.value = new Set([...addedRefs.value, row.ref])
+}
+
+const expandedAlbum = ref<string | null>(null)
+function addLibrarySong(albumId: string, artist: string, cover: string, song: { track: number; title: string; coverSrc?: string }): void {
+  const ref = `library:${albumId}:${song.track}`
+  together.addSongs([
+    {
+      ref,
+      title: song.title,
+      artist,
+      cover: song.coverSrc || cover,
+      durationSec: null,
+    },
+  ])
+  addedRefs.value = new Set([...addedRefs.value, ref])
+}
+
+// ------------------------------------------------------------ chat
+
+const chatInput = ref('')
+const chatScroll = ref<HTMLElement | null>(null)
+
+function scrollChatToBottom(): void {
+  void nextTick(() => {
+    const el = chatScroll.value
+    if (el) el.scrollTop = el.scrollHeight
+  })
+}
+
+watch(
+  () => together.chatLog.length,
+  () => {
+    if (together.panelTab === 'chat') scrollChatToBottom()
+  },
+)
+watch(
+  () => together.panelTab,
+  (tab) => {
+    if (tab === 'chat') scrollChatToBottom()
+  },
+)
+
+function sendChat(): void {
+  const text = chatInput.value.trim()
+  if (!text) return
+  together.sendChat(text)
+  chatInput.value = ''
+}
+
+function onSongCard(message: { songRef?: string }): void {
+  if (!message.songRef) return
+  const item = together.queue.find((q) => q.ref === message.songRef)
+  if (item) locateItem(item.id)
+}
 </script>
 
 <template>
@@ -59,104 +220,225 @@ function canRemove(item: { requestedBy: { guestId: string } }): boolean {
         <strong>{{ together.roomName }}</strong>
         <span class="tp-code">{{ together.code }}</span>
       </div>
-      <button class="tp-close" aria-label="关闭面板" @click="together.panelOpen = false">×</button>
+      <div class="tp-head-actions">
+        <button class="tp-add" :class="{ on: showRequest }" @click="showRequest = !showRequest">
+          {{ showRequest ? '完成' : '+ 点歌' }}
+        </button>
+        <button class="tp-close" aria-label="关闭面板" @click="together.panelOpen = false">×</button>
+      </div>
     </header>
-    <nav class="tp-tabs">
-      <button :class="{ active: together.panelTab === 'queue' }" @click="together.panelTab = 'queue'">
-        队列 · {{ together.queue.length }}
-      </button>
-      <button :class="{ active: together.panelTab === 'members' }" @click="together.panelTab = 'members'">
-        成员 · {{ together.onlineCount }}/{{ together.members.length }}
-      </button>
-    </nav>
 
-    <section v-if="together.panelTab === 'queue'" class="tp-body">
-      <p class="tp-now">
-        <span v-if="together.currentItem">正在播放：{{ together.currentItem.title }}</span>
-        <span v-else>房间空闲，点一首歌开始</span>
-        <span v-if="together.playback?.durationSec" class="tp-time">
-          {{ currentTimeText }} / {{ fmt(together.playback.durationSec) }}
-        </span>
-      </p>
-      <ul class="tp-queue">
-        <li
-          v-for="(item, i) in together.queue"
-          :key="item.id"
-          class="tp-row"
-          :class="{ current: item.id === together.playback?.itemId }"
-          :draggable="together.isOwner"
-          @dragstart="onDragStart(item.id)"
-          @dragover.prevent
-          @drop="onDrop(i)"
-          @click="together.intentPlayItem(item.id)"
-        >
-          <span class="tp-idx">
-            <span v-if="item.id === together.playback?.itemId" class="tp-eq" :class="{ paused: !together.playback?.isPlaying }">
-              <i /><i /><i />
+    <template v-if="showRequest">
+      <nav class="tp-tabs tp-sources">
+        <button
+          v-for="tab in sourceTabs"
+          :key="tab.key"
+          :class="{ active: requestSource === tab.key }"
+          @click="requestSource = tab.key"
+        >{{ tab.label }}</button>
+      </nav>
+      <section class="tp-body">
+        <template v-if="requestSource !== 'library'">
+          <div class="tp-search">
+            <input
+              v-model="keywords"
+              placeholder="搜索歌曲、歌手"
+              @keyup.enter="runSearch"
+            />
+            <button :disabled="searching" @click="runSearch">{{ searching ? '…' : '搜索' }}</button>
+          </div>
+          <p v-if="searchError" class="tp-hint">{{ searchError }}</p>
+          <ul class="tp-picks">
+            <li v-for="row in results" :key="row.ref" class="tp-pick">
+              <img v-if="row.cover" :src="row.cover" alt="" class="tp-cover" />
+              <span v-else class="tp-cover tp-cover-empty">♪</span>
+              <span class="tp-song">
+                <span class="tp-song-title">{{ row.title }}</span>
+                <span class="tp-song-meta">{{ row.artist }}</span>
+              </span>
+              <span class="tp-dur">{{ fmt(row.durationSec) }}</span>
+              <button
+                class="tp-add-btn"
+                :disabled="addedRefs.has(row.ref)"
+                @click="addPick(row)"
+              >{{ addedRefs.has(row.ref) ? '已点' : '点歌' }}</button>
+            </li>
+          </ul>
+        </template>
+        <template v-else>
+          <ul class="tp-picks">
+            <template v-for="album in libraryStore.albums" :key="album.id">
+              <li class="tp-pick tp-album" @click="expandedAlbum = expandedAlbum === String(album.id) ? null : String(album.id)">
+                <img v-if="album.coverSrc" :src="album.coverSrc" alt="" class="tp-cover" />
+                <span v-else class="tp-cover tp-cover-empty">♪</span>
+                <span class="tp-song">
+                  <span class="tp-song-title">{{ album.title }}</span>
+                  <span class="tp-song-meta">{{ album.artist }} · {{ album.songs.length }} 首</span>
+                </span>
+                <span class="tp-dur">{{ expandedAlbum === String(album.id) ? '▾' : '▸' }}</span>
+              </li>
+              <template v-if="expandedAlbum === String(album.id)">
+                <li v-for="song in album.songs" :key="song.track" class="tp-pick tp-track">
+                  <span class="tp-idx">{{ song.track }}</span>
+                  <span class="tp-song">
+                    <span class="tp-song-title">{{ song.title }}</span>
+                  </span>
+                  <button
+                    class="tp-add-btn"
+                    :disabled="addedRefs.has(`library:${album.id}:${song.track}`)"
+                    @click="addLibrarySong(String(album.id), album.artist, album.coverSrc, song)"
+                  >{{ addedRefs.has(`library:${album.id}:${song.track}`) ? '已点' : '点歌' }}</button>
+                </li>
+              </template>
+            </template>
+          </ul>
+        </template>
+      </section>
+    </template>
+
+    <template v-else>
+      <nav class="tp-tabs">
+        <button :class="{ active: together.panelTab === 'queue' }" @click="together.panelTab = 'queue'">
+          队列 · {{ together.queue.length }}
+        </button>
+        <button :class="{ active: together.panelTab === 'chat' }" @click="together.panelTab = 'chat'">
+          聊天
+        </button>
+        <button :class="{ active: together.panelTab === 'members' }" @click="together.panelTab = 'members'">
+          成员 · {{ together.onlineCount }}/{{ together.members.length }}
+        </button>
+      </nav>
+
+      <section v-if="together.panelTab === 'queue'" class="tp-body">
+        <p class="tp-now">
+          <span v-if="together.currentItem">正在播放：{{ together.currentItem.title }}</span>
+          <span v-else>房间空闲，点一首歌开始</span>
+          <span v-if="together.playback?.durationSec" class="tp-time">
+            {{ currentTimeText }} / {{ fmt(together.playback.durationSec) }}
+          </span>
+        </p>
+        <ul class="tp-queue">
+          <li
+            v-for="(item, i) in together.queue"
+            :key="item.id"
+            class="tp-row"
+            :class="{ current: item.id === together.playback?.itemId, flash: item.id === flashId }"
+            :data-item="item.id"
+            :draggable="together.isOwner"
+            @dragstart="onDragStart(item.id)"
+            @dragover.prevent
+            @drop="onDrop(i)"
+            @click="together.intentPlayItem(item.id)"
+          >
+            <span class="tp-idx">
+              <span v-if="item.id === together.playback?.itemId" class="tp-eq" :class="{ paused: !together.playback?.isPlaying }">
+                <i /><i /><i />
+              </span>
+              <span v-else>{{ i + 1 }}</span>
             </span>
-            <span v-else>{{ i + 1 }}</span>
-          </span>
-          <img v-if="item.cover" :src="item.cover" alt="" class="tp-cover" />
-          <span v-else class="tp-cover tp-cover-empty">♪</span>
-          <span class="tp-song">
-            <span class="tp-song-title">{{ item.title }}</span>
-            <span class="tp-song-meta">{{ item.artist }} · {{ item.requestedBy.name }} 点的歌</span>
-          </span>
-          <span class="tp-dur">{{ fmt(item.durationSec) }}</span>
-          <span class="tp-actions" @click.stop>
+            <img v-if="item.cover" :src="item.cover" alt="" class="tp-cover" />
+            <span v-else class="tp-cover tp-cover-empty">♪</span>
+            <span class="tp-song">
+              <span class="tp-song-title">{{ item.title }}</span>
+              <span class="tp-song-meta">{{ item.artist }} · {{ item.requestedBy.name }} 点的歌</span>
+            </span>
+            <span class="tp-dur">{{ fmt(item.durationSec) }}</span>
+            <span class="tp-actions" @click.stop>
+              <button
+                v-if="together.isOwner && item.id !== together.playback?.itemId"
+                title="置顶为下一首"
+                @click="together.moveSong(item.id, (together.queue.findIndex(q => q.id === together.playback?.itemId) + 1))"
+              >⚡</button>
+              <button v-if="canRemove(item)" title="移除" @click="together.removeSong(item.id)">🗑</button>
+            </span>
+          </li>
+        </ul>
+        <p v-if="!together.queue.length" class="tp-empty">队列是空的，点右上角「+ 点歌」加几首</p>
+      </section>
+
+      <section v-else-if="together.panelTab === 'chat'" class="tp-body tp-chat-body">
+        <div ref="chatScroll" class="tp-chat-list">
+          <template v-for="m in together.chatLog" :key="m.id">
+            <p v-if="m.kind === 'system'" class="tp-chat-system">{{ m.text }}</p>
             <button
-              v-if="together.isOwner && item.id !== together.playback?.itemId"
-              title="置顶为下一首"
-              @click="together.moveSong(item.id, (together.queue.findIndex(q => q.id === together.playback?.itemId) + 1))"
-            >⚡</button>
-            <button v-if="canRemove(item)" title="移除" @click="together.removeSong(item.id)">🗑</button>
-          </span>
-        </li>
-      </ul>
-      <p v-if="!together.queue.length" class="tp-empty">队列是空的，去搜索页或曲库里点歌吧</p>
-    </section>
-
-    <section v-else class="tp-body">
-      <ul class="tp-members">
-        <li v-for="m in together.members" :key="m.guestId" class="tp-member">
-          <span class="tp-avatar" :class="{ offline: !m.online }">{{ (m.name || '客').slice(0, 1) }}</span>
-          <span class="tp-member-name">
-            {{ m.name }}
-            <span v-if="m.guestId === together.selfId" class="tp-self">（我）</span>
-          </span>
-          <span v-if="m.role === 'owner'" class="tp-owner-badge">房主</span>
-          <span class="tp-online" :class="{ on: m.online }">{{ m.online ? '在线' : '离线' }}</span>
-        </li>
-      </ul>
-
-      <div v-if="together.isOwner" class="tp-settings">
-        <h4>房间设置</h4>
-        <label class="tp-switch">
-          <span>成员可直接控制播放</span>
+              v-else-if="m.kind === 'song-card'"
+              class="tp-chat-card"
+              @click="onSongCard(m)"
+            >
+              <span class="tp-chat-card-icon">♪</span>
+              <span class="tp-chat-card-text">{{ m.text }}</span>
+              <span class="tp-chat-card-go">定位 →</span>
+            </button>
+            <div
+              v-else
+              class="tp-chat-msg"
+              :class="{ self: m.guestId === together.selfId }"
+            >
+              <span class="tp-chat-name">{{ m.guestId === together.selfId ? '我' : m.name }}</span>
+              <span class="tp-chat-text">{{ m.text }}</span>
+            </div>
+          </template>
+          <p v-if="!together.chatLog.length" class="tp-empty">暂无消息，打个招呼吧</p>
+        </div>
+        <div class="tp-chat-input">
+          <button
+            v-if="together.isOwner"
+            class="tp-chat-clear"
+            title="清空聊天记录"
+            @click="together.clearChat()"
+          >清屏</button>
           <input
-            type="checkbox"
-            :checked="together.settings.allowGuestControl"
-            @change="together.updateSettings({ allowGuestControl: ($event.target as HTMLInputElement).checked })"
+            v-model="chatInput"
+            maxlength="500"
+            placeholder="说点什么…"
+            @keyup.enter="sendChat"
           />
-        </label>
-        <label class="tp-switch">
-          <span>仅房主点歌</span>
-          <input
-            type="checkbox"
-            :checked="together.settings.ownerOnlyRequest"
-            @change="together.updateSettings({ ownerOnlyRequest: ($event.target as HTMLInputElement).checked })"
-          />
-        </label>
-        <div class="tp-mode">
-          <span>播放模式</span>
-          <div class="tp-mode-btns">
-            <button :class="{ active: together.playback?.mode === 'loop' }" @click="together.updateSettings({ mode: 'loop' })">队列循环</button>
-            <button :class="{ active: together.playback?.mode === 'stop' }" @click="together.updateSettings({ mode: 'stop' })">播完停</button>
-            <button :class="{ active: together.playback?.mode === 'single' }" @click="together.updateSettings({ mode: 'single' })">单曲循环</button>
+          <button class="tp-chat-send" @click="sendChat">发送</button>
+        </div>
+      </section>
+
+      <section v-else class="tp-body">
+        <ul class="tp-members">
+          <li v-for="m in together.members" :key="m.guestId" class="tp-member">
+            <span class="tp-avatar" :class="{ offline: !m.online }">{{ (m.name || '客').slice(0, 1) }}</span>
+            <span class="tp-member-name">
+              {{ m.name }}
+              <span v-if="m.guestId === together.selfId" class="tp-self">（我）</span>
+            </span>
+            <span v-if="m.role === 'owner'" class="tp-owner-badge">房主</span>
+            <span class="tp-online" :class="{ on: m.online }">{{ m.online ? '在线' : '离线' }}</span>
+          </li>
+        </ul>
+
+        <div v-if="together.isOwner" class="tp-settings">
+          <h4>房间设置</h4>
+          <label class="tp-switch">
+            <span>成员可直接控制播放</span>
+            <input
+              type="checkbox"
+              :checked="together.settings.allowGuestControl"
+              @change="together.updateSettings({ allowGuestControl: ($event.target as HTMLInputElement).checked })"
+            />
+          </label>
+          <label class="tp-switch">
+            <span>仅房主点歌</span>
+            <input
+              type="checkbox"
+              :checked="together.settings.ownerOnlyRequest"
+              @change="together.updateSettings({ ownerOnlyRequest: ($event.target as HTMLInputElement).checked })"
+            />
+          </label>
+          <div class="tp-mode">
+            <span>播放模式</span>
+            <div class="tp-mode-btns">
+              <button :class="{ active: together.playback?.mode === 'loop' }" @click="together.updateSettings({ mode: 'loop' })">队列循环</button>
+              <button :class="{ active: together.playback?.mode === 'stop' }" @click="together.updateSettings({ mode: 'stop' })">播完停</button>
+              <button :class="{ active: together.playback?.mode === 'single' }" @click="together.updateSettings({ mode: 'single' })">单曲循环</button>
+            </div>
           </div>
         </div>
-      </div>
-    </section>
+      </section>
+    </template>
   </aside>
 </template>
 
@@ -208,6 +490,17 @@ function canRemove(item: { requestedBy: { guestId: string } }): boolean {
   font-size: 12px;
   letter-spacing: 0.08em;
 }
+.tp-head-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+.tp-add {
+  background: #c8372d;
+  border: none;
+  color: #fff;
+  border-radius: 999px;
+  padding: 5px 13px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.tp-add.on { background: rgba(255, 255, 255, 0.1); }
 .tp-close {
   background: none;
   border: none;
@@ -231,12 +524,15 @@ function canRemove(item: { requestedBy: { guestId: string } }): boolean {
   color: rgba(236, 234, 229, 0.75);
   font-size: 13px;
   cursor: pointer;
+  white-space: nowrap;
 }
 .tp-tabs button.active {
   background: rgba(229, 72, 77, 0.18);
   border-color: rgba(229, 72, 77, 0.45);
   color: #fff;
 }
+.tp-sources { flex-wrap: wrap; }
+.tp-sources button { flex: 1 1 30%; }
 .tp-body {
   overflow-y: auto;
   padding: 0 10px 12px;
@@ -250,8 +546,8 @@ function canRemove(item: { requestedBy: { guestId: string } }): boolean {
   color: rgba(236, 234, 229, 0.65);
 }
 .tp-time { font-variant-numeric: tabular-nums; flex: none; }
-.tp-queue, .tp-members { list-style: none; margin: 0; padding: 0; }
-.tp-row {
+.tp-queue, .tp-members, .tp-picks { list-style: none; margin: 0; padding: 0; }
+.tp-row, .tp-pick {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -259,9 +555,10 @@ function canRemove(item: { requestedBy: { guestId: string } }): boolean {
   border-radius: 10px;
   cursor: pointer;
 }
-.tp-row:hover { background: rgba(255, 255, 255, 0.05); }
+.tp-row:hover, .tp-pick:hover { background: rgba(255, 255, 255, 0.05); }
 .tp-row.current { background: rgba(229, 72, 77, 0.12); }
 .tp-row.current .tp-song-title { color: #ff6b6f; }
+.tp-row.flash { background: rgba(240, 200, 90, 0.22); }
 .tp-idx {
   width: 18px;
   flex: none;
@@ -329,12 +626,57 @@ function canRemove(item: { requestedBy: { guestId: string } }): boolean {
   opacity: 0.75;
 }
 .tp-actions button:hover { opacity: 1; }
-.tp-empty {
+.tp-empty, .tp-hint {
   margin: 18px 6px;
   font-size: 13px;
   color: rgba(236, 234, 229, 0.5);
   text-align: center;
 }
+.tp-hint { margin: 10px 6px; }
+.tp-search {
+  display: flex;
+  gap: 8px;
+  margin: 2px 2px 10px;
+}
+.tp-search input {
+  flex: 1;
+  min-width: 0;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-radius: 9px;
+  padding: 8px 12px;
+  color: #fff;
+  font-size: 13.5px;
+  outline: none;
+}
+.tp-search input:focus { border-color: rgba(229, 72, 77, 0.55); }
+.tp-search button {
+  flex: none;
+  background: #c8372d;
+  border: none;
+  color: #fff;
+  border-radius: 9px;
+  padding: 0 16px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.tp-add-btn {
+  flex: none;
+  background: rgba(229, 72, 77, 0.16);
+  border: 1px solid rgba(229, 72, 77, 0.5);
+  color: #ff8a84;
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.tp-add-btn:disabled {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.1);
+  color: rgba(236, 234, 229, 0.4);
+  cursor: default;
+}
+.tp-track { padding-left: 30px; cursor: default; }
 .tp-member {
   display: flex;
   align-items: center;
@@ -396,6 +738,106 @@ function canRemove(item: { requestedBy: { guestId: string } }): boolean {
   background: rgba(229, 72, 77, 0.18);
   border-color: rgba(229, 72, 77, 0.45);
   color: #fff;
+}
+/* ---- chat ---- */
+.tp-chat-body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-height: 260px;
+}
+.tp-chat-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 2px 4px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.tp-chat-system {
+  margin: 2px auto;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(236, 234, 229, 0.55);
+  font-size: 11.5px;
+  text-align: center;
+  max-width: 92%;
+}
+.tp-chat-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 auto;
+  max-width: 92%;
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: rgba(229, 72, 77, 0.1);
+  border: 1px solid rgba(229, 72, 77, 0.3);
+  color: #f3d9d7;
+  font-size: 12.5px;
+  cursor: pointer;
+  text-align: left;
+}
+.tp-chat-card-icon { color: #ff6b6f; flex: none; }
+.tp-chat-card-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tp-chat-card-go { color: rgba(243, 217, 215, 0.55); font-size: 11px; flex: none; }
+.tp-chat-msg {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 88%;
+  align-self: flex-start;
+}
+.tp-chat-msg.self { align-self: flex-end; align-items: flex-end; }
+.tp-chat-name { font-size: 11px; color: rgba(236, 234, 229, 0.45); }
+.tp-chat-text {
+  padding: 7px 11px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.07);
+  font-size: 13.5px;
+  line-height: 1.45;
+  word-break: break-word;
+}
+.tp-chat-msg.self .tp-chat-text { background: rgba(200, 55, 45, 0.35); }
+.tp-chat-input {
+  display: flex;
+  gap: 7px;
+  padding-top: 9px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  flex: none;
+}
+.tp-chat-input input {
+  flex: 1;
+  min-width: 0;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-radius: 999px;
+  padding: 8px 14px;
+  color: #fff;
+  font-size: 13.5px;
+  outline: none;
+}
+.tp-chat-input input:focus { border-color: rgba(229, 72, 77, 0.55); }
+.tp-chat-send {
+  flex: none;
+  background: #c8372d;
+  border: none;
+  color: #fff;
+  border-radius: 999px;
+  padding: 0 16px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.tp-chat-clear {
+  flex: none;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: rgba(236, 234, 229, 0.65);
+  border-radius: 999px;
+  padding: 0 11px;
+  font-size: 12px;
+  cursor: pointer;
 }
 @media (max-width: 767px) {
   .together-panel {

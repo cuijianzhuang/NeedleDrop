@@ -329,6 +329,9 @@ export const useTogetherStore = defineStore('together', () => {
         }
         break
       }
+      case 'chat_cleared':
+        chatLog.value = []
+        break
       case 'request':
         pendingRequest.value = frame.request as typeof pendingRequest.value
         if (pendingRequest.value && isOwner.value) {
@@ -536,6 +539,10 @@ export const useTogetherStore = defineStore('together', () => {
     socket?.send({ type: 'send_chat', text })
   }
 
+  function clearChat(): void {
+    socket?.send({ type: 'clear_chat' })
+  }
+
   function resolveRequest(accept: boolean): void {
     socket?.send({ type: 'resolve_request', accept })
   }
@@ -586,6 +593,7 @@ export const useTogetherStore = defineStore('together', () => {
     removeSong,
     moveSong,
     sendChat,
+    clearChat,
     resolveRequest,
     updateSettings,
   }
