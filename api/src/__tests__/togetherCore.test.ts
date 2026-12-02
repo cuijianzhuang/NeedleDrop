@@ -152,3 +152,15 @@ describe('RoomCore playItem', () => {
     expect(core.positionAt(2_001_000)).toBeCloseTo(0, 5)
   })
 })
+
+describe('RoomCore clearChat', () => {
+  it('owner clear empties the log and broadcasts chat_cleared first', () => {
+    const { core } = roomWithTwo()
+    core.chat('guest-2', '你好', 2_000_000)
+    const res = core.clearChat('owner-1', 2_002_000)
+    expect(res.ok).toBe(true)
+    expect(res.frames[0].msg.type).toBe('chat_cleared')
+    expect(core.chatLog.every((m) => m.kind === 'system')).toBe(true)
+    expect(core.clearChat('guest-2', 2_003_000).ok).toBe(false)
+  })
+})
