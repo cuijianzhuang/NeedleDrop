@@ -1037,7 +1037,7 @@ onUnmounted(() => {
         <!-- Player view container: player-view -->
         <div class="player-view" style="overflow: visible;">
           <!-- Album cover container: cover -->
-          <div ref="coverWrapRef" class="cover" style="overflow: visible; padding-top: 25px;">
+          <div ref="coverWrapRef" class="cover" style="overflow: visible;">
             <router-link to="/" class="cover-link">
               <img 
                 :src="displayCoverSrc" 
@@ -1640,12 +1640,17 @@ onUnmounted(() => {
      spread edge to edge — but NO backing plate: the clusters
      float on the backdrop like the reference deck, so the
      rotated cover's corner can dip into the gaps and the blurred
-     backdrop shows through instead of hitting a solid bar. */
+     backdrop shows through instead of hitting a solid bar.
+     The seam is 18px: the cover's corner dips only ~6px below
+     the stage box in the reference geometry — a stray inline
+     padding-top: 25px on the cover wrapper (initial-commit
+     leftover, not in the reference) used to push it 25px lower,
+     31px past the stage, and straight into this deck. */
   width: 725px;
   max-width: 94vw;
   gap: 8px 12px;
   padding: 0;
-  margin-top: 28px;
+  margin-top: 18px;
   box-sizing: border-box;
   position: relative; /* Provide a reference point for absolutely positioned inner elements */
   min-height: 60px; /* Ensure height is sufficient to contain the info container */
