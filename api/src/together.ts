@@ -38,6 +38,7 @@ interface ShellState {
 export class TogetherRoom {
   private core: RoomCore | null = null
   private shell: ShellState = { leaves: {}, lastSocketGoneAt: null }
+  private kickedGuests = new Set<string>()
 
   constructor(
     private state: DurableObjectState,
@@ -163,7 +164,7 @@ export class TogetherRoom {
         name: body.name,
         ownerId: body.ownerId,
         passwordHash: body.passwordHash,
-        settings: { allowGuestControl: false, ownerOnlyRequest: false },
+        settings: { allowGuestControl: false, ownerOnlyRequest: false, announcement: '' },
         createdAt: Date.now(),
       })
       this.core.members.set(body.ownerId, {
@@ -341,6 +342,35 @@ export class TogetherRoom {
       case 'rename':
         result = core.rename(guestId, String(msg.name ?? ''), this.onlineIds())
         break
+      case 'transfer_ownership': {
+        const result = core.transferOwnership(guestId, String(msg.targetId ?? ''), now, this.onlineIds())
+        if (!result.ok) this.send(ws, { type: 'error', code: result.error })
+        else this.deliver(result.frames)
+        break
+      }
+      case 'kick_member': {
+        const targetId = String(msg.targetId ?? '')
+        const result = core.kickMember(guestId, targetId, now, this.onlineIds())
+        if (!result.ok) {
+          this.send(ws, { type: 'error', code: result.error })
+        } else {
+          this.deliver(result.frames)
+          // Close the kicked guest's sockets for good: mark them so
+          // the close handler skips the reconnect grace.
+          this.kickedGuests.add(targetId)
+          for (const sock of this.state.getWebSockets()) {
+            const att = sock.deserializeAttachment() as SocketAttachment | null
+            if (att?.guestId === targetId) {
+              try {
+                sock.close(4000, 'kicked')
+              } catch {
+                // Already gone.
+              }
+            }
+          }
+        }
+        break
+      }
       case 'room_settings': {
         const patch = (msg.patch as Record<string, unknown>) ?? {}
         if (typeof patch.password === 'string') {
@@ -427,6 +457,11 @@ export class TogetherRoom {
   async webSocketClose(ws: WebSocket): Promise<void> {
     const att = ws.deserializeAttachment() as SocketAttachment | null
     const now = Date.now()
+    if (att?.guestId && this.kickedGuests.has(att.guestId)) {
+      // Kicked: no reconnect grace, no roster ceremony.
+      this.kickedGuests.delete(att.guestId)
+      return
+    }
     if (att?.guestId && this.core) {
       // Presence updates immediately; the roster departure (and any
       // ownership transfer) only becomes final after the grace window,

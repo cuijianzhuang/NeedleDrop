@@ -59,6 +59,8 @@ export interface RoomSettings {
   allowGuestControl: boolean
   /** Only the owner may add songs. */
   ownerOnlyRequest: boolean
+  /** Owner-set announcement shown at the top of the room panel. */
+  announcement: string
 }
 
 export interface RoomMeta {
@@ -268,6 +270,49 @@ export class RoomCore {
     }
     frames.push(this.membersFrame(online))
     return ok(frames)
+  }
+
+  /** Hand ownership to another member (the old owner stays as a member). */
+  transferOwnership(
+    guestId: string,
+    targetId: string,
+    now: number,
+    online: Set<string>,
+  ): CoreResult {
+    if (!this.isOwner(guestId)) return err('forbidden')
+    const me = this.members.get(guestId)
+    const target = this.members.get(targetId)
+    if (!me || !target || targetId === guestId) return err('not_in_room')
+    me.role = 'member'
+    target.role = 'owner'
+    this.meta.ownerId = targetId
+    return ok([
+      this.systemChat(`${me.name} 把房主转让给了 ${target.name}`, now),
+      this.membersFrame(online),
+    ])
+  }
+
+  /**
+   * Remove a member immediately (no reconnect grace — the shell
+   * closes their sockets). Their queued songs stay; they may rejoin
+   * with the code later (v1 has no ban list).
+   */
+  kickMember(
+    guestId: string,
+    targetId: string,
+    now: number,
+    online: Set<string>,
+  ): CoreResult {
+    if (!this.isOwner(guestId)) return err('forbidden')
+    const target = this.members.get(targetId)
+    if (!target || targetId === guestId) return err('not_in_room')
+    this.members.delete(targetId)
+    if (this.pendingRequest?.guestId === targetId) this.pendingRequest = null
+    return ok([
+      { to: targetId, msg: { type: 'kicked' } },
+      this.systemChat(`${target.name} 被房主请出了房间`, now),
+      this.membersFrame(online),
+    ])
   }
 
   rename(guestId: string, name: string, online: Set<string>): CoreResult {
@@ -567,6 +612,9 @@ export class RoomCore {
     if (patch.ownerOnlyRequest !== undefined) {
       this.meta.settings.ownerOnlyRequest = !!patch.ownerOnlyRequest
     }
+    if (patch.announcement !== undefined) {
+      this.meta.settings.announcement = String(patch.announcement).trim().slice(0, 120)
+    }
     if (patch.name) this.meta.name = String(patch.name).trim().slice(0, 40) || this.meta.name
     const frames: OutFrame[] = []
     if (patch.mode && patch.mode !== this.playback.mode) {
@@ -648,6 +696,13 @@ export class RoomCore {
       chatLog: ChatMessage[]
       itemCounter: number
       chatCounter: number
+    }
+    // Rooms persisted before a settings field existed lack it.
+    data.meta.settings = {
+      allowGuestControl: false,
+      ownerOnlyRequest: false,
+      announcement: '',
+      ...data.meta.settings,
     }
     const core = new RoomCore(data.meta)
     core.members = new Map(data.members.map((m) => [m.guestId, m]))

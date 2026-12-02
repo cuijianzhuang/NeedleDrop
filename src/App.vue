@@ -85,6 +85,7 @@ import { useRoute } from 'vue-router';
 const route = useRoute();
 const isAdmin = computed(() => route.path.startsWith('/admin'));
 import { useSiteStore } from './store/siteStore';
+import { useTogetherStore } from './store/togetherStore';
 import { useLibraryStore } from './store/libraryStore';
 import TransitionOverlay from './components/TransitionOverlay.vue';
 import TogetherBar from './components/TogetherBar.vue';
@@ -96,6 +97,15 @@ const setAudioEl = (el: unknown) => { audioRef.value = (el as HTMLAudioElement) 
 const setScratchEl = (el: unknown) => { scratchSoundRef.value = (el as HTMLAudioElement) ?? null; };
 
 const siteStore = useSiteStore();
+const togetherStore = useTogetherStore();
+// Pure mode (listen-together): hide every social/chrome element and
+// leave only the stage. The class lives on <body> so it can reach
+// scoped components (player toggles, panels) without prop drilling.
+watch(
+  () => togetherStore.pureMode,
+  (on) => document.body.classList.toggle('pure-mode', on),
+  { immediate: true },
+)
 
 const libraryStore = useLibraryStore();
 

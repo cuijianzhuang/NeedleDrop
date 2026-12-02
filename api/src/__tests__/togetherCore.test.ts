@@ -164,3 +164,37 @@ describe('RoomCore clearChat', () => {
     expect(core.clearChat('guest-2', 2_003_000).ok).toBe(false)
   })
 })
+
+describe('RoomCore ownership transfer and kick', () => {
+  it('owner transfers ownership; roles swap and the old owner becomes a member', () => {
+    const { core } = roomWithTwo()
+    const res = core.transferOwnership('owner-1', 'guest-2', 2_000_000, new Set(['owner-1', 'guest-2']))
+    expect(res.ok).toBe(true)
+    expect(core.meta.ownerId).toBe('guest-2')
+    expect(core.members.get('guest-2')?.role).toBe('owner')
+    expect(core.members.get('owner-1')?.role).toBe('member')
+    // The new owner can do owner things; the old one cannot.
+    expect(core.updateSettings('guest-2', { announcement: '今晚 9 点散场' }, 2_001_000).ok).toBe(true)
+    expect(core.meta.settings.announcement).toBe('今晚 9 点散场')
+    expect(core.transferOwnership('owner-1', 'guest-2', 2_002_000, new Set()).ok).toBe(false)
+  })
+
+  it('kick removes the member, keeps their songs, and frames the target first', () => {
+    const { core } = roomWithTwo()
+    core.addSongs('guest-2', [{ ref: 'netease:7', title: '客人的歌' }], 2_000_000)
+    const res = core.kickMember('owner-1', 'guest-2', 2_005_000, new Set(['owner-1']))
+    expect(res.ok).toBe(true)
+    expect(res.frames[0]).toMatchObject({ to: 'guest-2', msg: { type: 'kicked' } })
+    expect(core.members.has('guest-2')).toBe(false)
+    expect(core.queue.some((q) => q.title === '客人的歌')).toBe(true)
+    expect(core.kickMember('owner-1', 'owner-1', 2_006_000, new Set()).ok).toBe(false)
+  })
+
+  it('old persisted rooms gain the announcement default on load', () => {
+    const { core } = roomWithTwo()
+    const raw = JSON.parse(core.toJSON()) as { meta: { settings: Record<string, unknown> } }
+    delete raw.meta.settings.announcement
+    const restored = RoomCore.fromJSON(JSON.stringify(raw))
+    expect(restored.meta.settings.announcement).toBe('')
+  })
+})
