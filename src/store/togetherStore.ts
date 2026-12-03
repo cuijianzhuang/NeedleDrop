@@ -79,7 +79,19 @@ export const useTogetherStore = defineStore('together', () => {
   const code = ref<string | null>(null)
   const roomName = ref('')
   const hasPassword = ref(false)
-  const settings = ref({ allowGuestControl: false, ownerOnlyRequest: false, announcement: '' })
+  const settings = ref({
+    allowGuestControl: false,
+    ownerOnlyRequest: false,
+    announcement: '',
+    persistent: false,
+  })
+  /** Socket health as the user should see it: while joined, a dropped
+   *  socket flips this to 'reconnecting' until the welcome returns. */
+  const connection = ref<'online' | 'reconnecting'>('online')
+  /** Most-requested songs in this room (from welcome/state frames). */
+  const hotSongs = ref<Array<{ ref: string; title: string; artist: string; count: number }>>([])
+  /** Set when the room itself is gone (owner dissolved / admin closed). */
+  const roomGoneAt = ref(0)
   const members = ref<RoomMember[]>([])
   const queue = ref<RoomQueueItem[]>([])
   const playback = ref<RoomPlayback | null>(null)
@@ -301,8 +313,11 @@ export const useTogetherStore = defineStore('together', () => {
         settings.value = meta.settings
         members.value = frame.members as RoomMember[]
         queue.value = frame.queue as RoomQueueItem[]
+        hotSongs.value = (frame.hotSongs as typeof hotSongs.value) ?? []
         playback.value = frame.playback as RoomPlayback
         chatLog.value = frame.chat as RoomChatMessage[]
+        if (connection.value === 'reconnecting') toast('已重新连接')
+        connection.value = 'online'
         status.value = 'joined'
         joinError.value = null
         noteServerTime(frame.serverNow as number)
@@ -323,6 +338,7 @@ export const useTogetherStore = defineStore('together', () => {
       case 'state':
         playback.value = frame.playback as RoomPlayback
         queue.value = frame.queue as RoomQueueItem[]
+        if (frame.hotSongs) hotSongs.value = frame.hotSongs as typeof hotSongs.value
         noteServerTime(frame.serverNow as number)
         reconcile()
         break
@@ -357,6 +373,13 @@ export const useTogetherStore = defineStore('together', () => {
           toast(`📢 ${meta.settings.announcement}`)
         }
         settings.value = meta.settings
+        break
+      }
+      case 'room_closed': {
+        const text = String(frame.text ?? '房间已关闭')
+        toast(text)
+        leaveRoom()
+        roomGoneAt.value = Date.now()
         break
       }
       case 'kicked':
@@ -420,21 +443,42 @@ export const useTogetherStore = defineStore('together', () => {
         if (sockStatus === 'closed' && status.value === 'joined') {
           // Reconnecting: the socket retries on its own; the engine
           // pauses local playback checks until welcome re-arrives.
+          connection.value = 'reconnecting'
         }
       },
     )
     socket.connect()
   }
 
-  async function createAndJoin(name?: string, password?: string): Promise<string> {
+  async function createAndJoin(
+    name?: string,
+    password?: string,
+    persistent?: boolean,
+  ): Promise<string> {
     const created = await createRoom({
       guestId: identity.value.guestId,
       hostName: identity.value.name || '访客',
       name,
       password,
+      persistent,
     })
     await joinRoom(created.code, password)
     return created.code
+  }
+
+  /** Owner only: dissolve the room for everyone, right now. */
+  function dissolveRoom(): void {
+    socket?.send({ type: 'dissolve_room' })
+  }
+
+  /** Shareable room URL; carries the room password in the fragment
+   *  (never sent to any server) when this client knows it, so friends
+   *  land inside without typing it. */
+  function shareUrl(): string {
+    if (!code.value) return ''
+    const base = `${window.location.origin}/together/${code.value}`
+    const pw = sessionStorage.getItem(`needledrop:pw:${code.value}`)
+    return pw ? `${base}#pw=${encodeURIComponent(pw)}` : base
   }
 
   function leaveRoom(pausePlayer = true): void {
@@ -642,6 +686,11 @@ export const useTogetherStore = defineStore('together', () => {
     kickMember,
     setPureMode,
     lastKickedAt,
+    roomGoneAt,
+    connection,
+    hotSongs,
+    dissolveRoom,
+    shareUrl,
     pureMode,
     resolveRequest,
     updateSettings,

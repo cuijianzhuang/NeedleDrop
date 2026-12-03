@@ -26,9 +26,23 @@ onMounted(() => {
     return
   }
   if (together.code === code && together.status !== 'idle') return
+  // A shared link may carry the password in the fragment (#pw=…): it
+  // never reaches any server; adopt it, then scrub it from the URL.
+  const hashPw = /#pw=([^&]+)/.exec(window.location.hash)?.[1]
+  if (hashPw) {
+    sessionStorage.setItem(`needledrop:pw:${code}`, decodeURIComponent(hashPw))
+    window.history.replaceState(null, '', window.location.pathname)
+  }
   const password = sessionStorage.getItem(`needledrop:pw:${code}`) ?? undefined
   void together.joinRoom(code, password)
 })
+
+watch(
+  () => together.roomGoneAt,
+  (at) => {
+    if (at) void router.replace({ path: '/together', query: { error: 'dissolved' } })
+  },
+)
 
 watch(
   () => together.lastKickedAt,

@@ -106,6 +106,7 @@ export async function createRoom(input: {
   hostName: string
   name?: string
   password?: string
+  persistent?: boolean
 }): Promise<{ code: string }> {
   const res = await fetch('/api/together/rooms', {
     method: 'POST',
