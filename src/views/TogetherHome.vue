@@ -4,7 +4,7 @@
 // openmusic's home. Below it, "recently visited" room cards with
 // live status instead of a public lobby (rooms here spread by
 // link, not by directory).
-import { onMounted, ref } from 'vue'
+import { onActivated, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useTogetherStore } from '../store/togetherStore'
 import { useUserStore } from '../store/userStore'
@@ -51,6 +51,10 @@ async function loadRecents(): Promise<void> {
     rooms.map(async (r) => ({ ...r, info: await fetchRoomInfo(r.code) })),
   )
 }
+
+onActivated(() => {
+  loadRecents()
+})
 
 onMounted(() => {
   void loadRecents()
@@ -183,11 +187,22 @@ function enterCurrent(): void {
     <section v-if="recents.length" class="tg-recents">
       <h2>最近去过</h2>
       <div class="tg-cards">
-        <article v-for="r in recents" :key="r.code" class="tg-card">
+        <article
+          v-for="r in recents"
+          :key="r.code"
+          class="tg-card"
+          :class="{ dead: !r.info, live: !!r.info }"
+          @click="r.info && join(r.code)"
+        >
+          <div class="tg-card-cover">
+            <span class="tg-card-watermark">{{ r.code }}</span>
+            <span v-if="r.info?.isPlaying" class="tg-card-eq"><span class="tg-eq"><i /><i /><i /></span>正在播放</span>
+            <span v-if="r.info?.hasPassword" class="tg-card-lock">🔒 密码房</span>
+            <button class="tg-forget" title="从最近列表移除" @click.stop="forgetRoom(r.code); loadRecents()">×</button>
+          </div>
           <div class="tg-card-main">
             <strong>{{ r.info?.name || r.name || r.code }}</strong>
             <span v-if="r.info" class="tg-card-track">
-              <span v-if="r.info.isPlaying" class="tg-eq"><i /><i /><i /></span>
               {{ r.info.currentTitle || '等待点歌…' }}
             </span>
             <span v-else class="tg-card-track">房间已散场</span>
@@ -195,10 +210,6 @@ function enterCurrent(): void {
               <span class="tg-card-code">{{ r.code }}</span>
               <template v-if="r.info"> · {{ r.info.memberCount }} 人在线</template>
             </span>
-          </div>
-          <div class="tg-card-actions">
-            <button v-if="r.info" class="tg-primary" :disabled="busy" @click="join(r.code)">进入</button>
-            <button class="tg-forget" title="从最近列表移除" @click="forgetRoom(r.code); loadRecents()">×</button>
           </div>
         </article>
       </div>
@@ -363,25 +374,84 @@ function enterCurrent(): void {
 .tg-current strong { display: block; font-size: 15.5px; }
 .tg-current-meta { font-size: 12.5px; color: rgba(240, 238, 233, 0.65); }
 .tg-current-actions { display: flex; gap: 8px; flex: none; }
-.tg-recents { margin-top: 44px; text-align: left; }
-.tg-recents h2 { font-size: 17px; margin: 0 0 14px; }
+.tg-recents {
+  margin-top: 48px;
+  text-align: left;
+  width: min(1120px, calc(100vw - 40px));
+  margin-left: 50%;
+  transform: translateX(-50%);
+}
+.tg-recents h2 { font-size: 17px; margin: 0 0 16px; }
 .tg-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(225px, 1fr));
-  gap: 12px;
+  grid-template-columns: 1fr;
+  gap: 20px;
+}
+@media (min-width: 768px) {
+  .tg-cards { grid-template-columns: repeat(2, 1fr); }
+}
+@media (min-width: 1200px) {
+  .tg-cards { grid-template-columns: repeat(3, 1fr); gap: 24px; }
 }
 .tg-card {
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 15px;
-  border-radius: 15px;
-  background: rgba(18, 17, 20, 0.8);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 16px;
+  background: #18181d;
+  border: 1px solid #2b2b33;
+  overflow: hidden;
+  transition: transform 0.25s ease, border-color 0.25s ease;
 }
-.tg-card-main { min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.tg-card.live { cursor: pointer; }
+.tg-card.live:hover {
+  transform: translateY(-3px);
+  border-color: rgba(229, 72, 77, 0.45);
+}
+.tg-card.dead { opacity: 0.55; }
+.tg-card-cover {
+  position: relative;
+  height: 104px;
+  background:
+    radial-gradient(120% 160% at 12% 0%, rgba(229, 72, 77, 0.28), transparent 55%),
+    radial-gradient(120% 160% at 95% 110%, rgba(64, 64, 84, 0.5), transparent 60%),
+    #101014;
+  overflow: hidden;
+}
+.tg-card-watermark {
+  position: absolute;
+  right: 10px;
+  bottom: -7px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 44px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: rgba(255, 255, 255, 0.07);
+  user-select: none;
+}
+.tg-card-eq {
+  position: absolute;
+  left: 12px;
+  bottom: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+  color: #ff8a80;
+  background: rgba(10, 10, 12, 0.55);
+  border-radius: 999px;
+  padding: 4px 10px;
+}
+.tg-card-lock {
+  position: absolute;
+  left: 12px;
+  top: 10px;
+  font-size: 11px;
+  color: rgba(240, 238, 233, 0.75);
+  background: rgba(10, 10, 12, 0.5);
+  border-radius: 999px;
+  padding: 3px 9px;
+}
+.tg-card-main { padding: 13px 15px 15px; display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .tg-card-main strong {
-  font-size: 14.5px;
+  font-size: 15px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -406,16 +476,21 @@ function enterCurrent(): void {
   50% { transform: scaleY(1.15); }
 }
 .tg-card-meta { font-size: 12px; color: rgba(240, 238, 233, 0.45); }
-.tg-card-code { font-family: ui-monospace, monospace; letter-spacing: 0.08em; }
-.tg-card-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; }
-.tg-card-actions .tg-primary { padding: 7px 16px; font-size: 13px; }
+.tg-card-code { font-family: ui-monospace, monospace; letter-spacing: 0.08em; color: #ff5a52; }
 .tg-forget {
-  background: none;
+  position: absolute;
+  right: 8px;
+  top: 6px;
+  background: rgba(10, 10, 12, 0.45);
   border: none;
-  color: rgba(240, 238, 233, 0.4);
-  font-size: 16px;
+  border-radius: 50%;
+  width: 24px;
+  height: 24px;
+  color: rgba(240, 238, 233, 0.65);
+  font-size: 15px;
   cursor: pointer;
   line-height: 1;
+  z-index: 1;
 }
 @media (max-width: 640px) {
   .tg-home { padding-top: 118px; }

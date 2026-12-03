@@ -5,7 +5,7 @@
 // hidden — its audio wiring drives playerStore and the room engine
 // syncs it, exactly as when the stage was visible. Joining, password
 // fragments and the error/kick/dissolve redirects are unchanged.
-import { onMounted, watch } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AlbumPlayer from './AlbumPlayer.vue'
 import RoomConnecting from '../components/RoomConnecting.vue'
@@ -20,6 +20,16 @@ import { useTogetherStore } from '../store/togetherStore'
 const route = useRoute()
 const router = useRouter()
 const together = useTogetherStore()
+
+// Pure mode hides the chat column; the dock brings it back as a
+// right-side drawer (OPENMUSIC-REPLICA §3.8).
+const chatDockOpen = ref(false)
+watch(
+  () => together.pureMode,
+  (pure) => {
+    if (!pure) chatDockOpen.value = false
+  },
+)
 
 onMounted(() => {
   const code = String(route.params.code ?? '').toUpperCase()
@@ -79,6 +89,12 @@ watch(
         <RoomQueueList class="col-queue" />
         <RoomChatPanel class="col-chat" />
       </main>
+      <button
+        v-if="together.pureMode"
+        class="chat-dock-btn"
+        @click="chatDockOpen = !chatDockOpen"
+      >💬 聊天</button>
+      <RoomChatPanel v-if="together.pureMode && chatDockOpen" class="chat-dock" />
       <RoomPlayerBar />
       <RoomModals />
     </template>
@@ -117,6 +133,37 @@ watch(
 .room-grid.pure .col-hot,
 .room-grid.pure .col-chat {
   display: none;
+}
+.chat-dock-btn {
+  position: fixed;
+  right: 16px;
+  bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+  z-index: 1250;
+  background: rgba(24, 24, 29, 0.92);
+  backdrop-filter: blur(14px);
+  border: 1px solid #2b2b33;
+  color: #eceae5;
+  border-radius: 999px;
+  padding: 9px 16px;
+  font-size: 13px;
+  cursor: pointer;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+.chat-dock {
+  box-sizing: border-box;
+  position: fixed;
+  top: 70px;
+  right: 12px;
+  /* Ends above the floating chat toggle so the dock's own send
+     button is never covered by it. */
+  bottom: calc(142px + env(safe-area-inset-bottom, 0px));
+  width: min(340px, calc(100vw - 24px));
+  z-index: 1240;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+  animation: dock-in 0.35s cubic-bezier(0.2, 0, 0, 1);
+}
+@keyframes dock-in {
+  from { transform: translateX(30px); opacity: 0; }
 }
 /* The engine keeps its real layout box off-screen so AlbumPlayer's
    measurements and transitions run harmlessly while invisible. */
