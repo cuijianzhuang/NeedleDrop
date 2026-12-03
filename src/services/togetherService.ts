@@ -154,10 +154,12 @@ export class RoomSocket {
     )
     this.ws = ws
     ws.addEventListener('open', () => {
+      if (this.ws !== ws) return
       this.reconnectDelay = 1000
       this.onStatus('open')
     })
     ws.addEventListener('message', (ev) => {
+      if (this.ws !== ws) return
       try {
         this.onFrame(JSON.parse(String(ev.data)) as RoomFrame)
       } catch {
@@ -165,6 +167,7 @@ export class RoomSocket {
       }
     })
     ws.addEventListener('close', () => {
+      if (this.ws !== ws) return
       this.onStatus('closed')
       if (!this.closedByUs) {
         this.reconnectTimer = setTimeout(() => this.open(), this.reconnectDelay)
@@ -180,10 +183,34 @@ export class RoomSocket {
     })
   }
 
-  send(frame: RoomFrame): void {
+  /** True when the frame actually went out on an open socket. */
+  send(frame: RoomFrame): boolean {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(frame))
+      return true
     }
+    return false
+  }
+
+  /**
+   * Drop the current socket (dead, half-open or stuck connecting) and
+   * reconnect immediately instead of waiting out the backoff timer.
+   */
+  forceReconnect(): void {
+    if (this.closedByUs) return
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer)
+      this.reconnectTimer = null
+    }
+    this.reconnectDelay = 1000
+    const old = this.ws
+    this.ws = null
+    try {
+      old?.close()
+    } catch {
+      // Already closed.
+    }
+    this.open()
   }
 
   close(): void {

@@ -70,6 +70,7 @@ interface Toast {
 
 let socket: RoomSocket | null = null
 let driftTimer: ReturnType<typeof setInterval> | null = null
+let heartbeatTimer: ReturnType<typeof setInterval> | null = null
 let toastTimer: ReturnType<typeof setTimeout> | null = null
 
 export const useTogetherStore = defineStore('together', () => {
@@ -114,6 +115,8 @@ export const useTogetherStore = defineStore('together', () => {
   const appliedQueueSig = ref('')
   let joinPassword: string | undefined
   let pingSamples = 0
+  let lastPongAt = 0
+  let offlineNotified = false
 
   const selfId = computed(() => identity.value.guestId)
   const selfMember = computed(() => members.value.find((m) => m.guestId === selfId.value))
@@ -288,12 +291,28 @@ export const useTogetherStore = defineStore('together', () => {
 
   function startEngine(): void {
     stopEngine()
+    lastPongAt = Date.now()
     driftTimer = setInterval(reconcile, 2000)
+    heartbeatTimer = setInterval(heartbeat, 15_000)
   }
 
   function stopEngine(): void {
     if (driftTimer) clearInterval(driftTimer)
     driftTimer = null
+    if (heartbeatTimer) clearInterval(heartbeatTimer)
+    heartbeatTimer = null
+  }
+
+  // A room socket can die silently (deploy, hibernation, network switch)
+  // with no close event: ping regularly and force a reconnect when the
+  // pongs stop coming back.
+  function heartbeat(): void {
+    if (!socket || status.value !== 'joined') return
+    if (Date.now() - lastPongAt > 45_000) {
+      socket.forceReconnect()
+    } else {
+      socket.send({ type: 'ping', t0: Date.now() })
+    }
   }
 
   // ------------------------------------------------------------ frames
@@ -316,6 +335,7 @@ export const useTogetherStore = defineStore('together', () => {
         hotSongs.value = (frame.hotSongs as typeof hotSongs.value) ?? []
         playback.value = frame.playback as RoomPlayback
         chatLog.value = frame.chat as RoomChatMessage[]
+        offlineNotified = false
         if (connection.value === 'reconnecting') toast('已重新连接')
         connection.value = 'online'
         status.value = 'joined'
@@ -332,6 +352,7 @@ export const useTogetherStore = defineStore('together', () => {
         break
       }
       case 'pong':
+        lastPongAt = Date.now()
         pingSamples += 1
         noteServerTime(frame.serverNow as number, frame.t0 as number)
         break
@@ -468,7 +489,7 @@ export const useTogetherStore = defineStore('together', () => {
 
   /** Owner only: dissolve the room for everyone, right now. */
   function dissolveRoom(): void {
-    socket?.send({ type: 'dissolve_room' })
+    sendAction({ type: 'dissolve_room' })
   }
 
   /** Shareable room URL; carries the room password in the fragment
@@ -502,7 +523,7 @@ export const useTogetherStore = defineStore('together', () => {
   function setName(name: string): void {
     identity.value = { ...identity.value, name: name.trim().slice(0, 24) }
     saveGuestIdentity(identity.value)
-    if (active.value) socket?.send({ type: 'rename', name: identity.value.name })
+    if (active.value) sendAction({ type: 'rename', name: identity.value.name })
   }
 
   // ------------------------------------------------------------ intents
@@ -512,7 +533,7 @@ export const useTogetherStore = defineStore('together', () => {
   function intentTogglePlay(): void {
     if (!playback.value) return
     if (canControl.value) {
-      socket?.send({ type: 'toggle_play', playing: !playback.value.isPlaying })
+      sendAction({ type: 'toggle_play', playing: !playback.value.isPlaying })
     } else {
       toast('播放控制在房主手里，可以聊天里喊一声')
     }
@@ -520,9 +541,9 @@ export const useTogetherStore = defineStore('together', () => {
 
   function intentSkip(): void {
     if (canControl.value) {
-      socket?.send({ type: 'skip' })
+      sendAction({ type: 'skip' })
     } else if (!myPendingRequest.value) {
-      socket?.send({ type: 'request', kind: 'skip' })
+      sendAction({ type: 'request', kind: 'skip' })
       toast('已申请切歌，等待房主批准')
     }
   }
@@ -533,7 +554,7 @@ export const useTogetherStore = defineStore('together', () => {
     const prev = queue.value[idx - 1]
     if (!prev) return
     if (canControl.value) {
-      socket?.send({ type: 'play_item', itemId: prev.id })
+      sendAction({ type: 'play_item', itemId: prev.id })
     } else {
       toast('只有房主可以切到上一首')
     }
@@ -541,16 +562,16 @@ export const useTogetherStore = defineStore('together', () => {
 
   function intentSeek(positionSec: number): void {
     if (canControl.value) {
-      socket?.send({ type: 'seek', positionSec })
+      sendAction({ type: 'seek', positionSec })
     } else if (!myPendingRequest.value) {
-      socket?.send({ type: 'request', kind: 'jump', positionSec })
+      sendAction({ type: 'request', kind: 'jump', positionSec })
       toast('已申请跳进度，等待房主批准')
     }
   }
 
   function intentPlayItem(itemId: string): void {
     if (canControl.value) {
-      socket?.send({ type: 'play_item', itemId })
+      sendAction({ type: 'play_item', itemId })
     } else {
       toast('只有房主可以指定播放')
     }
@@ -576,6 +597,15 @@ export const useTogetherStore = defineStore('together', () => {
     if (audioRef.value && !audioRef.value.paused) audioRef.value.pause()
   }
 
+  // User-initiated frames: on a dead socket they would vanish silently,
+  // so say so once per outage instead of pretending the action landed.
+  function sendAction(frame: Parameters<RoomSocket['send']>[0]): void {
+    if (!socket?.send(frame) && !offlineNotified) {
+      offlineNotified = true
+      toast('连接已断开，正在重连…')
+    }
+  }
+
   function reportDuration(durationSec: number): void {
     if (playback.value?.itemId && playback.value.durationSec === null) {
       socket?.send({
@@ -595,23 +625,23 @@ export const useTogetherStore = defineStore('together', () => {
       durationSec?: number | null
     }>,
   ): void {
-    socket?.send({ type: 'add_songs', songs })
+    sendAction({ type: 'add_songs', songs })
   }
 
   function removeSong(itemId: string): void {
-    socket?.send({ type: 'remove_song', itemId })
+    sendAction({ type: 'remove_song', itemId })
   }
 
   function moveSong(itemId: string, toIndex: number): void {
-    socket?.send({ type: 'move_song', itemId, toIndex })
+    sendAction({ type: 'move_song', itemId, toIndex })
   }
 
   function transferOwnership(targetId: string): void {
-    socket?.send({ type: 'transfer_ownership', targetId })
+    sendAction({ type: 'transfer_ownership', targetId })
   }
 
   function kickMember(targetId: string): void {
-    socket?.send({ type: 'kick_member', targetId })
+    sendAction({ type: 'kick_member', targetId })
   }
 
   function setPureMode(on: boolean): void {
@@ -624,19 +654,19 @@ export const useTogetherStore = defineStore('together', () => {
   }
 
   function sendChat(text: string): void {
-    socket?.send({ type: 'send_chat', text })
+    sendAction({ type: 'send_chat', text })
   }
 
   function clearChat(): void {
-    socket?.send({ type: 'clear_chat' })
+    sendAction({ type: 'clear_chat' })
   }
 
   function resolveRequest(accept: boolean): void {
-    socket?.send({ type: 'resolve_request', accept })
+    sendAction({ type: 'resolve_request', accept })
   }
 
   function updateSettings(patch: Record<string, unknown>): void {
-    socket?.send({ type: 'room_settings', patch })
+    sendAction({ type: 'room_settings', patch })
   }
 
   return {
