@@ -219,6 +219,14 @@ function openPanel(): void {
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: none; }
 }
+/* Short desktop windows: the stage is vertically centred, so at
+   ~640px tall it rises into the bar's 122px slot and the bar lands
+   across the record. Lift the bar (and the pill under it) into the
+   title band, which is empty in the middle. */
+@media (min-width: 768px) and (max-height: 760px) {
+  .room-bar { top: 70px; }
+  .approve-pill { top: 114px; }
+}
 @media (max-width: 767px) {
   /* On phones the player is the iPod shell, centred and nearly
      full-width: a top bar inevitably lands across its screen and

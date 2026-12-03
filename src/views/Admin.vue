@@ -1240,7 +1240,7 @@ onMounted(() => {
           <button class="primary" :disabled="busy" @click="doPublish">发布草稿</button>
         </div>
         <h4>历史版本</h4>
-        <table class="admin-tracks">
+        <table class="admin-tracks versions-table">
           <thead><tr><th>版本</th><th>时间</th><th>备注</th><th></th></tr></thead>
           <tbody>
             <tr v-for="version in versions" :key="version.id">
@@ -1294,8 +1294,8 @@ onMounted(() => {
       <div class="card">
         <h4 style="margin-top: 0">审计日志</h4>
         <div class="audit-scroll">
-          <table class="admin-tracks audit-table">
-            <thead><tr><th>时间</th><th>动作</th><th>详情</th></tr></thead>
+          <table class="admin-tracks audit-table audit-log-table">
+              <thead><tr><th>时间</th><th>动作</th><th>详情</th></tr></thead>
             <tbody>
               <tr v-for="entry in auditEntries.slice(0, 50)" :key="entry.id">
                 <td class="nowrap">{{ fmtTime(entry.ts) }}</td>
@@ -1509,12 +1509,32 @@ button.block { width: 100%; }
   .admin-editor .admin-tracks td.track-actions { grid-area: actions; width: auto; align-self: center; }
   .track-actions .ghost { padding: 6px 8px; }
 
-  /* Audit table: fixed 150px + 132px columns left ~30px for the
-     detail column on a phone. Narrow the first two, shrink type. */
-  .audit-table { font-size: 12px; }
-  .audit-scroll .audit-table th:nth-child(1), .audit-scroll .audit-table td:nth-child(1) { width: 102px; }
-  .audit-scroll .audit-table th:nth-child(2), .audit-scroll .audit-table td:nth-child(2) { width: 94px; }
+  /* Audit log on phones: the old fixed 102px/94px columns were
+     narrower than the strings they held ("2026-12-03 10:42:16",
+     "together.room_create"), so cell text overflowed and printed
+     over the next column. Stack each entry instead: muted time,
+     semibold action, detail below — nothing can collide. */
+  .audit-log-table { font-size: 12.5px; }
+  .audit-log-table thead { display: none; }
+  .audit-log-table, .audit-log-table tbody, .audit-log-table tr, .audit-log-table td { display: block; width: auto; }
+  .audit-log-table tr { padding: 7px 2px; border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
+  .audit-log-table td { padding: 1px 4px; border-bottom: none; overflow-wrap: anywhere; }
+  .audit-log-table td:nth-child(1) { color: #8b8b95; font-size: 11px; }
+  .audit-log-table td:nth-child(2) { font-weight: 600; }
+  /* The together-rooms table keeps its columns and scrolls sideways. */
+  .audit-scroll .audit-table:not(.audit-log-table) { min-width: 620px; }
   .audit-table td, .audit-table th { padding: 5px 4px; }
+
+  /* Versions table: fixed layout with a protected action column, so
+     the rollback button keeps its full label instead of being
+     squeezed into a vertical strip. */
+  .versions-table { table-layout: fixed; }
+  .versions-table th:nth-child(1), .versions-table td:nth-child(1) { width: 42px; }
+  .versions-table th:nth-child(2), .versions-table td:nth-child(2) { width: 33%; }
+  .versions-table th:nth-child(4), .versions-table td:nth-child(4) { width: 100px; }
+  .versions-table td { overflow-wrap: anywhere; }
+  .versions-table td.nowrap { white-space: normal; }
+  .versions-table .row-end .ghost { white-space: nowrap; padding: 6px 9px; }
 
   /* Track inputs stretch to the column instead of sitting at
      their intrinsic ~170px. */
@@ -1669,7 +1689,7 @@ label.upload:hover { background: #332d29; }
 
 /* ---------- publish tab tables ---------- */
 .nowrap { white-space: nowrap; }
-.audit-scroll { max-height: 560px; overflow-y: auto; }
+.audit-scroll { max-height: 560px; overflow-y: auto; overflow-x: auto; }
 .audit-table { table-layout: fixed; }
 .audit-table th:nth-child(1), .audit-table td:nth-child(1) { width: 150px; }
 .audit-table th:nth-child(2), .audit-table td:nth-child(2) { width: 132px; }

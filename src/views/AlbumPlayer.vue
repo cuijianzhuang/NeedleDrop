@@ -135,6 +135,10 @@ const toneArmRotation = computed(() => {
 // away, fades the controls, sleeves the record at +260ms, then
 // swaps the cover for a flyer back to the browse centre.
 const coverImgRef = ref<HTMLImageElement | null>(null);
+// A dead cover URL otherwise paints the browser's broken-image icon
+// and blue alt text across the stage. Swap to a neutral placeholder.
+const coverBroken = ref(false);
+watch(displayCoverSrc, () => { coverBroken.value = false; });
 const coverWrapRef = ref<HTMLElement | null>(null);
 const recordRef = ref<HTMLElement | null>(null);
 const armRef = ref<HTMLElement | null>(null);
@@ -1090,12 +1094,15 @@ onUnmounted(() => {
           <!-- Album cover container: cover -->
           <div ref="coverWrapRef" class="cover" style="overflow: visible;">
             <router-link to="/" class="cover-link">
-              <img 
-                :src="displayCoverSrc" 
-                :alt="(localCurrentAlbum || currentAlbumFromStore)?.title" 
+              <img
+                v-show="!coverBroken"
+                :src="displayCoverSrc"
+                :alt="(localCurrentAlbum || currentAlbumFromStore)?.title"
                 class="album-cover"
                 ref="coverImgRef"
+                @error="coverBroken = true"
               >
+              <div v-if="coverBroken" class="album-cover album-cover-fallback" aria-hidden="true">♪</div>
             </router-link>
           </div>
 
@@ -1363,6 +1370,14 @@ onUnmounted(() => {
   box-shadow: 0 16px 24px rgba(0, 0, 0, 0.4); /* Enhance shadow effect */
   filter: brightness(1.1); /* Increase brightness */
   opacity: 1; /* Increase opacity */
+}
+.album-cover-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(145deg, #2a2a2e, #17171a);
+  color: rgba(255, 255, 255, 0.35);
+  font-size: 96px;
 }
 
 /* Album cover */
