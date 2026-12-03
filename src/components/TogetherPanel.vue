@@ -434,7 +434,7 @@ function onSongCard(message: { songRef?: string }): void {
             <span class="tp-online" :class="{ on: m.online }">{{ m.online ? '在线' : '离线' }}</span>
             <span v-if="together.isOwner && m.guestId !== together.selfId" class="tp-actions">
               <button title="转让房主" @click="onTransfer(m)">转让</button>
-              <button title="请出房间" @click="onKick(m)">请出</button>
+              <button class="danger" title="请出房间" @click="onKick(m)">请出</button>
             </span>
           </li>
         </ul>
@@ -496,6 +496,10 @@ function onSongCard(message: { songRef?: string }): void {
 
 <style scoped>
 .together-panel {
+  /* The player stage centres its text; without this the panel
+     inherits text-align: center and member names, settings labels
+     and chat names all float to the middle of their rows. */
+  text-align: left;
   position: fixed;
   top: 88px;
   right: 18px;
@@ -670,14 +674,15 @@ function onSongCard(message: { songRef?: string }): void {
 }
 .tp-actions { display: inline-flex; gap: 2px; flex: none; }
 .tp-actions button {
-  background: none;
-  border: none;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  color: #ddd9d2;
+  font-size: 12px;
   cursor: pointer;
-  font-size: 13px;
-  padding: 4px;
-  opacity: 0.75;
+  padding: 3px 10px;
 }
-.tp-actions button:hover { opacity: 1; }
+.tp-actions button.danger { color: #ff9d94; border-color: rgba(255, 122, 110, 0.35); }
 .tp-announce {
   margin: 2px 6px 10px;
   padding: 7px 11px;
@@ -817,6 +822,7 @@ function onSongCard(message: { songRef?: string }): void {
   padding: 6px 0;
   cursor: pointer;
 }
+.tp-switch input[type='checkbox'] { accent-color: #e5484d; width: 17px; height: 17px; flex: none; cursor: pointer; }
 .tp-mode { margin-top: 8px; font-size: 13px; }
 .tp-mode-btns { display: flex; gap: 6px; margin-top: 7px; }
 .tp-mode-btns button {

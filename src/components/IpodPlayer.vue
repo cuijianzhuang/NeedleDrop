@@ -129,15 +129,17 @@
         <div v-if="layer.screen === 'now'" class="ipod-now" :class="{ 'has-lyric': !!currentLyric }">
           <div class="ipod-cover-wrap">
             <img
-              v-if="album"
-              :src="playerStore.currentCoverSrc || album.coverSrc"
+              v-if="album && !coverBroken"
+              :src="nowCoverSrc"
               :alt="`${album.title} cover`"
               class="ipod-cover"
               draggable="false"
+              @error="coverBroken = true"
             />
+            <div v-if="album && coverBroken" class="ipod-cover ipod-cover-fallback" aria-hidden="true">♪</div>
             <img
-              v-if="album"
-              :src="playerStore.currentCoverSrc || album.coverSrc"
+              v-if="album && !coverBroken"
+              :src="nowCoverSrc"
               alt=""
               aria-hidden="true"
               class="ipod-cover-reflection"
@@ -255,6 +257,9 @@ const libraryStore = useLibraryStore()
 const siteStore = useSiteStore()
 
 const album = computed(() => playerStore.currentAlbum)
+const nowCoverSrc = computed(() => playerStore.currentCoverSrc || album.value?.coverSrc || '')
+const coverBroken = ref(false)
+watch(nowCoverSrc, () => { coverBroken.value = false })
 const songs = computed(() => album.value?.songs ?? [])
 const currentSong = computed(() => playerStore.currentSong)
 const allAlbums = computed(() => libraryStore.getAllAlbums)
@@ -1186,6 +1191,14 @@ function onCfClickCapture(event: MouseEvent) {
   transform: rotateY(18deg);
   border: 1px solid #f3f3f3;
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+}
+.ipod-cover-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(145deg, #e8e8ea, #cfcfd4);
+  color: rgba(0, 0, 0, 0.3);
+  font-size: 44px;
 }
 .ipod-cover-reflection {
   width: 100%;
