@@ -1,7 +1,7 @@
 <template>
   <div class="app-container relative" :class="{ 'public-ui': !isAdmin }">
     <!-- Fixed title area -->
-    <div v-if="!isAdmin" class="title-container fixed z-10 top-0 left-0 right-0">
+    <div v-if="!isAdmin && !isRoomPage" class="title-container fixed z-10 top-0 left-0 right-0">
       <h1>{{ siteStore.title }}</h1>
     </div>
 
@@ -18,11 +18,11 @@
   </div>
   
   <!-- Footer area - fixed at the bottom -->
-  <TogetherBar v-if="!isAdmin" />
+  <TogetherBar v-if="!isAdmin && !isRoomPage" />
   <TogetherPanel v-if="!isAdmin" />
   <LoginDialog v-if="!isAdmin" />
 
-  <div v-if="!isAdmin" class="footer public-ui">
+  <div v-if="!isAdmin && !isRoomPage" class="footer public-ui">
     <div class="flex items-center footer-row">
       <template v-if="siteStore.hasStats">
         <p class="footer-item f-stats footer-stat">
@@ -85,6 +85,7 @@ import { useRoute } from 'vue-router';
 // The admin console brings its own chrome; hide the site title/footer.
 const route = useRoute();
 const isAdmin = computed(() => route.path.startsWith('/admin'));
+const isRoomPage = computed(() => route.name === 'TogetherRoom');
 import { useSiteStore } from './store/siteStore';
 import { useTogetherStore } from './store/togetherStore';
 import { useLibraryStore } from './store/libraryStore';
