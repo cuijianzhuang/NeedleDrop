@@ -18,8 +18,6 @@
   </div>
   
   <!-- Footer area - fixed at the bottom -->
-  <TogetherBar v-if="!isAdmin && !isRoomPage" />
-  <TogetherPanel v-if="!isAdmin" />
   <LoginDialog v-if="!isAdmin" />
 
   <div v-if="!isAdmin && !isRoomPage" class="footer public-ui">
@@ -90,8 +88,6 @@ import { useSiteStore } from './store/siteStore';
 import { useTogetherStore } from './store/togetherStore';
 import { useLibraryStore } from './store/libraryStore';
 import TransitionOverlay from './components/TransitionOverlay.vue';
-import TogetherBar from './components/TogetherBar.vue';
-import TogetherPanel from './components/TogetherPanel.vue';
 import LoginDialog from './components/LoginDialog.vue';
 import { useUserStore } from './store/userStore';
 import { audioRef, scratchSoundRef } from './utils/audioElements';

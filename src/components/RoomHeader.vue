@@ -13,25 +13,12 @@ const player = usePlayerStore()
 const router = useRouter()
 const announceDismissed = ref(false)
 
-function openPanel(tab: 'queue' | 'members'): void {
-  together.panelTab = tab
-  together.panelOpen = true
-}
 
 function openSearch(): void {
   together.queueView = 'search'
   document.querySelector('.col-queue')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
 }
 
-async function copyShare(): Promise<void> {
-  const url = together.shareUrl()
-  try {
-    await navigator.clipboard.writeText(url)
-    together.toast('邀请链接已复制')
-  } catch {
-    together.toast(url)
-  }
-}
 
 function leave(): void {
   together.leaveRoom()
@@ -75,8 +62,9 @@ function leave(): void {
         @click="announceDismissed = !announceDismissed"
       >公告</button>
       <button class="rh-btn accent" @click="openSearch">+ 点歌</button>
-      <button class="rh-btn" @click="copyShare">分享</button>
-      <button class="rh-btn" @click="openPanel('members')">成员</button>
+      <button class="rh-btn" @click="together.roomModal = 'share'">分享</button>
+      <button class="rh-btn" @click="together.roomModal = 'members'">成员</button>
+        <button v-if="together.isOwner" class="rh-btn" @click="together.roomModal = 'settings'">设置</button>
       <button class="rh-btn" @click="together.setPureMode(!together.pureMode)">
         {{ together.pureMode ? '退出纯净' : '纯净' }}
       </button>

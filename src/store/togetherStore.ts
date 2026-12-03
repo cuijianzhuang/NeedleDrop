@@ -105,10 +105,10 @@ export const useTogetherStore = defineStore('together', () => {
     positionSec?: number
     at: number
   } | null>(null)
-  const panelOpen = ref(false)
   const lastKickedAt = ref(0)
   const pureMode = ref(localStorage.getItem('needledrop:pure-mode') === '1')
-  const panelTab = ref<'queue' | 'chat' | 'members'>('queue')
+  // Which room modal is open on the room page (batch 3).
+  const roomModal = ref<null | 'members' | 'settings' | 'share'>(null)
   // Which body the room page's middle column shows (batch 2).
   const queueView = ref<'queue' | 'search' | 'history'>('queue')
   const toasts = ref<Toast[]>([])
@@ -517,7 +517,7 @@ export const useTogetherStore = defineStore('together', () => {
     members.value = []
     chatLog.value = []
     pendingRequest.value = null
-    panelOpen.value = false
+    roomModal.value = null
     appliedItemId.value = null
     appliedQueueSig.value = ''
     if (audioRef.value) audioRef.value.playbackRate = 1
@@ -687,8 +687,7 @@ export const useTogetherStore = defineStore('together', () => {
     playback,
     chatLog,
     pendingRequest,
-    panelOpen,
-    panelTab,
+    roomModal,
     queueView,
     toasts,
     selfId,

@@ -392,12 +392,14 @@ function onNextTrack() {
   playerStore.nextTrack();
 }
 function onTogetherToggle() {
-  if (!together.active) {
+  // The room lives on its own page now (OPENMUSIC-REPLICA batch 3):
+  // the toggle is the door to it, from anywhere.
+  if (!together.active || !together.code) {
     void router.push('/together');
     return;
   }
-  together.panelOpen = !together.panelOpen;
-  if (together.panelOpen) panelTab.value = null;
+  panelTab.value = null;
+  void router.push(`/together/${together.code}`);
 }
 const lyricCache = new Map<string, LyricLine[]>();
 async function loadLyricsForSong(song: Song | null) {

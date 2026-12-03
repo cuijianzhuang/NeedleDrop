@@ -105,7 +105,6 @@ button:focus-visible {
 body.pure-mode .title-container,
 body.pure-mode .footer,
 body.pure-mode .lyrics-panel,
-body.pure-mode .together-panel,
 body.pure-mode .player-toggles {
   display: none !important;
 }
