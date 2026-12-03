@@ -7,6 +7,7 @@
 import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useTogetherStore } from '../store/togetherStore'
+import { useUserStore } from '../store/userStore'
 import {
   fetchRoomInfo,
   forgetRoom,
@@ -16,6 +17,7 @@ import {
 } from '../services/togetherService'
 
 const together = useTogetherStore()
+const userStore = useUserStore()
 const router = useRouter()
 const route = useRoute()
 
@@ -113,6 +115,12 @@ function enterCurrent(): void {
 
 <template>
   <main class="tg-home">
+    <button class="tg-account" @click="userStore.openLogin()">
+      <template v-if="userStore.user">
+        <span class="tg-account-avatar">{{ userStore.user.displayName.slice(0, 1) }}</span>{{ userStore.user.displayName }}
+      </template>
+      <template v-else>登录</template>
+    </button>
     <p class="tg-kicker"><span class="tg-live-dot" />多人实时同步 · 边听边聊</p>
     <h1 class="tg-title">和朋友一起听</h1>
     <p class="tg-sub">开个房间，把链接发给朋友——同一首歌，同一个进度。</p>
@@ -199,6 +207,34 @@ function enterCurrent(): void {
   padding: 150px 20px 90px;
   color: #f0eee9;
   text-align: center;
+}
+.tg-account {
+  position: fixed;
+  top: 14px;
+  right: 16px;
+  z-index: 900;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: rgba(12, 12, 15, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #eceae5;
+  border-radius: 999px;
+  padding: 6px 13px;
+  font-size: 13px;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+}
+.tg-account-avatar {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #e5484d;
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11.5px;
 }
 .tg-kicker {
   display: inline-flex;

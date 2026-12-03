@@ -182,6 +182,13 @@ export const adminApi = {
     }),
   neteaseRemoveAccount: (id: string) =>
     call<{ ok: boolean }>(`/api/admin/netease/accounts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  mailStatus: () =>
+    call<{ from: string; apiBase: string; configured: boolean }>('/api/admin/mail'),
+  mailSave: (body: { apiKey?: string; from?: string; apiBase?: string }) =>
+    call<{ ok: boolean }>('/api/admin/mail', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
   metingStatus: () => call<{ url: string; hasToken: boolean }>('/api/admin/meting'),
   metingSave: (url: string, token?: string) =>
     call<{ ok: boolean }>('/api/admin/meting', {

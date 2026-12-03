@@ -304,6 +304,7 @@ async function loadAll() {
   await loadAudit()
   void loadNeAccounts()
   void loadMeting()
+  void loadMail()
   void loadUmami()
   void loadGithub()
 }
@@ -669,6 +670,33 @@ async function importNeSourcePreview() {
   neLink.value = ''
   await run(() => adminApi.saveAlbum(album), `已导入「${title}」为草稿专辑，发布后前台可播`)
   tab.value = 'library'
+}
+
+// --- Mail (Resend) configuration: user email-code login ---
+const mailFrom = ref('')
+const mailApiBase = ref('')
+const mailApiKey = ref('')
+const mailConfigured = ref(false)
+
+async function loadMail() {
+  const s = await adminApi.mailStatus().catch(() => null)
+  if (s) {
+    mailFrom.value = s.from
+    mailApiBase.value = s.apiBase
+    mailConfigured.value = s.configured
+  }
+}
+async function saveMail() {
+  const key = mailApiKey.value.trim()
+  await run(async () => {
+    await adminApi.mailSave({
+      from: mailFrom.value.trim(),
+      apiBase: mailApiBase.value.trim(),
+      ...(key ? { apiKey: key } : {}),
+    })
+    if (key) mailApiKey.value = ''
+    await loadMail()
+  }, '邮件配置已保存')
 }
 
 // --- Meting-API (multi-source) configuration ---
@@ -1195,6 +1223,22 @@ onMounted(() => {
           <ul v-if="metingResults.length" class="meting-results">
             <li v-for="r in metingResults" :key="r.server">{{ SOURCE_LABELS[r.server] ?? r.server }}：{{ r.ok ? `可用（搜索到 ${r.count} 首）` : `失败${r.code ? `（${r.code}）` : ''}` }}</li>
           </ul>
+        </div>
+
+        <!-- Mail (Resend) for user email-code login -->
+        <div class="card ne-account">
+          <h3 class="ne-title"><span class="dot" :class="{ on: mailConfigured }"></span>邮件（Resend）</h3>
+          <p class="hint">用户邮箱验证码登录的发送通道（ACCOUNTS.md 批 1）。API Key 只存服务器、绝不下发；未配置时前台登录弹层不显示邮箱入口。</p>
+          <div class="row">
+            <input v-model="mailFrom" class="grow" placeholder="发件地址，如 NeedleDrop <noreply@example.com>" />
+          </div>
+          <div class="row">
+            <input v-model="mailApiKey" class="grow" type="password" autocomplete="off" :placeholder="mailConfigured ? 'API Key 已保存（留空不改）' : 'Resend API Key'" />
+          </div>
+          <div class="row">
+            <input v-model="mailApiBase" class="grow" placeholder="API 地址（可选，默认 https://api.resend.com）" />
+            <button class="primary" @click="saveMail">保存</button>
+          </div>
         </div>
 
         <!-- Umami footer-stats adapter -->
