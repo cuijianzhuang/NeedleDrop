@@ -1,41 +1,107 @@
 <script setup lang="ts">
-// Left column: hot songs (OPENMUSIC-REPLICA §3.3). Batch 1 carries
-// the room's own chart (server-counted hotSongs); the NetEase chart
-// tab joins in batch 2. Clicking a row requests the song again.
+// Left column: hot songs (OPENMUSIC-REPLICA §3.3) with the two tabs —
+// the NetEase chart (playlist 3778678, top 30) and this room's own
+// chart (server-counted hotSongs). Clicking a row requests the song.
+import { onMounted, ref } from 'vue'
 import { useTogetherStore } from '../store/togetherStore'
+import { neteaseApi, type NeteaseSongItem } from '../services/neteaseService'
 
 const together = useTogetherStore()
+const tab = ref<'netease' | 'room'>('netease')
+const chart = ref<NeteaseSongItem[]>([])
+const chartState = ref<'idle' | 'loading' | 'ok' | 'failed'>('idle')
+
+async function loadChart(): Promise<void> {
+  if (chartState.value === 'loading' || chartState.value === 'ok') return
+  chartState.value = 'loading'
+  try {
+    const data = await neteaseApi.playlist(3778678)
+    chart.value = (data.songs ?? []).slice(0, 30)
+    chartState.value = 'ok'
+  } catch {
+    chartState.value = 'failed'
+  }
+}
+
+function setTab(next: 'netease' | 'room'): void {
+  tab.value = next
+  if (next === 'netease') void loadChart()
+}
+
+function addNetease(song: NeteaseSongItem): void {
+  together.addSongs([
+    {
+      ref: `netease:${song.id}`,
+      title: song.name,
+      artist: song.artists,
+      cover: song.cover,
+      durationSec: song.duration,
+    },
+  ])
+}
 
 function reAdd(song: { ref: string; title: string; artist: string }): void {
   together.addSongs([{ ref: song.ref, title: song.title, artist: song.artist }])
 }
+
+onMounted(() => void loadChart())
 </script>
 
 <template>
   <section class="room-panel rh-panel">
     <header class="rp-head">
       <span class="rp-title">热歌榜</span>
-      <span class="rp-count">本房间热门</span>
+      <span class="rp-spacer"></span>
+      <div class="rh-tabs">
+        <button :class="{ on: tab === 'netease' }" @click="setTab('netease')">网易热榜</button>
+        <button :class="{ on: tab === 'room' }" @click="setTab('room')">本房间</button>
+      </div>
     </header>
-    <ul class="rh-list">
-      <li
-        v-for="(song, i) in together.hotSongs"
-        :key="song.ref"
-        class="rh-row"
-        @click="reAdd(song)"
-      >
-        <span class="rh-rank" :class="{ top: i < 3 }">{{ i + 1 }}</span>
-        <span class="rh-song">
-          <span class="rh-song-title">{{ song.title }}</span>
-          <span class="rh-song-meta">{{ song.artist || '未知歌手' }}</span>
-        </span>
-        <span class="rh-count-n">点过 {{ song.count }} 次</span>
-        <span class="rh-add">点歌</span>
-      </li>
-    </ul>
-    <p v-if="!together.hotSongs.length" class="rp-empty">
-      还没有热门歌曲，点过的歌会在这里排行
-    </p>
+
+    <template v-if="tab === 'netease'">
+      <ul class="rh-list">
+        <li
+          v-for="(song, i) in chart"
+          :key="song.id"
+          class="rh-row"
+          @click="addNetease(song)"
+        >
+          <span class="rh-rank" :class="{ top: i < 3 }">{{ i + 1 }}</span>
+          <img v-if="song.cover" :src="song.cover" alt="" class="rh-cover" />
+          <span v-else class="rh-cover rh-cover-empty">♪</span>
+          <span class="rh-song">
+            <span class="rh-song-title">{{ song.name }}</span>
+            <span class="rh-song-meta">{{ song.artists }}</span>
+          </span>
+          <span class="rh-add">点歌</span>
+        </li>
+      </ul>
+      <p v-if="chartState === 'loading'" class="rp-empty">热榜加载中…</p>
+      <p v-else-if="chartState === 'failed'" class="rp-empty">热榜暂时加载失败</p>
+      <p v-else-if="chartState === 'ok' && !chart.length" class="rp-empty">热榜是空的</p>
+    </template>
+
+    <template v-else>
+      <ul class="rh-list">
+        <li
+          v-for="(song, i) in together.hotSongs"
+          :key="song.ref"
+          class="rh-row"
+          @click="reAdd(song)"
+        >
+          <span class="rh-rank" :class="{ top: i < 3 }">{{ i + 1 }}</span>
+          <span class="rh-song">
+            <span class="rh-song-title">{{ song.title }}</span>
+            <span class="rh-song-meta">{{ song.artist || '未知歌手' }}</span>
+          </span>
+          <span class="rh-count-n">点过 {{ song.count }} 次</span>
+          <span class="rh-add">点歌</span>
+        </li>
+      </ul>
+      <p v-if="!together.hotSongs.length" class="rp-empty">
+        还没有热门歌曲，点过的歌会在这里排行
+      </p>
+    </template>
   </section>
 </template>
 
@@ -63,9 +129,8 @@ function reAdd(song: { ref: string; title: string; artist: string }): void {
   font-weight: 700;
   color: #eceae5;
 }
-.rp-count {
-  font-size: 11.5px;
-  color: #a1a1aa;
+.rp-spacer {
+  flex: 1;
 }
 .rp-empty {
   margin: 0;
@@ -73,6 +138,25 @@ function reAdd(song: { ref: string; title: string; artist: string }): void {
   text-align: center;
   font-size: 12.5px;
   color: #a1a1aa;
+}
+.rh-tabs {
+  display: flex;
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 999px;
+  padding: 2px;
+}
+.rh-tabs button {
+  background: none;
+  border: none;
+  color: #a1a1aa;
+  font-size: 11.5px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.rh-tabs button.on {
+  background: rgba(229, 72, 77, 0.85);
+  color: #fff;
 }
 .rh-list {
   list-style: none;
@@ -86,7 +170,7 @@ function reAdd(song: { ref: string; title: string; artist: string }): void {
   display: flex;
   align-items: center;
   gap: 11px;
-  padding: 8px 9px;
+  padding: 7px 9px;
   border-radius: 10px;
   cursor: pointer;
 }
@@ -104,6 +188,21 @@ function reAdd(song: { ref: string; title: string; artist: string }): void {
 }
 .rh-rank.top {
   color: #ff5a52;
+}
+.rh-cover {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  object-fit: cover;
+  flex: none;
+  background: #202026;
+}
+.rh-cover-empty {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #a1a1aa;
+  font-size: 15px;
 }
 .rh-song {
   flex: 1;

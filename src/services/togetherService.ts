@@ -42,6 +42,46 @@ export function saveGuestIdentity(identity: GuestIdentity): void {
   }
 }
 
+export interface RecentPlay {
+  ref: string
+  title: string
+  artist: string
+  cover: string
+}
+
+const RECENT_PLAYS_KEY = 'needledrop:recent-plays'
+
+/** Songs this browser has requested in rooms (OPENMUSIC-REPLICA §9 D:
+ *  local only, most recent first, capped at 20). */
+export function loadRecentPlays(): RecentPlay[] {
+  try {
+    const raw = localStorage.getItem(RECENT_PLAYS_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw) as RecentPlay[]
+    return Array.isArray(parsed) ? parsed.filter((x) => x && typeof x.ref === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+export function rememberPlays(
+  songs: Array<{ ref: string; title: string; artist?: string; cover?: string }>,
+): void {
+  if (!songs.length) return
+  try {
+    const fresh: RecentPlay[] = songs.map((s) => ({
+      ref: s.ref,
+      title: s.title,
+      artist: s.artist ?? '',
+      cover: s.cover ?? '',
+    }))
+    const rest = loadRecentPlays().filter((c) => !fresh.some((f) => f.ref === c.ref))
+    localStorage.setItem(RECENT_PLAYS_KEY, JSON.stringify([...fresh, ...rest].slice(0, 20)))
+  } catch {
+    // Storage full/blocked: history is best-effort.
+  }
+}
+
 export interface RecentRoom {
   code: string
   name: string
