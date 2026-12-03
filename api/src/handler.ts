@@ -11,6 +11,22 @@ import {
 import { fetchUmamiStats, type UmamiConfig } from './stats'
 import { createRoom, roomInfo, closeRoom, roomStub } from './together'
 import {
+  ensureAccountTables,
+  getMailConfig,
+  getUser,
+  isValidEmail,
+  listIdentities,
+  mintUserSession,
+  normalizeEmail,
+  renameUser,
+  requestEmailCode,
+  verifyEmailCode,
+  verifyUserSession,
+  USER_SESSION_COOKIE,
+  USER_SESSION_MAX_AGE,
+  type AccountUser,
+} from './accounts'
+import {
   isMetingServer,
   metingDurationSeconds,
   metingLyric,
@@ -187,7 +203,7 @@ async function setConfigValue(env: Env, key: string, value: string): Promise<voi
 /** Public site config = site_config rows without the admin: prefix. */
 async function readPublicConfig(env: Env): Promise<Record<string, string>> {
   const { results } = await env.DB.prepare(
-    "SELECT key, value FROM site_config WHERE key NOT LIKE 'admin:%' AND key NOT LIKE 'netease:%' AND key NOT LIKE 'meting:%' AND key NOT LIKE 'umami:%' AND key NOT LIKE 'github:%'",
+    "SELECT key, value FROM site_config WHERE key NOT LIKE 'admin:%' AND key NOT LIKE 'netease:%' AND key NOT LIKE 'meting:%' AND key NOT LIKE 'umami:%' AND key NOT LIKE 'github:%' AND key NOT LIKE 'mail:%'",
   ).all<{ key: string; value: string }>()
   const config: Record<string, string> = {}
   for (const row of results) config[row.key] = row.value
@@ -837,6 +853,30 @@ async function handleAdmin(request: Request, env: Env, path: string): Promise<Re
     await audit(env, 'meting.config')
     return json(request, { ok: true })
   }
+  if (path === '/api/admin/mail' && request.method === 'GET') {
+    const cfg = await getMailConfig(env.DB)
+    const { results } = await env.DB.prepare(
+      "SELECT key, value FROM site_config WHERE key IN ('mail:from', 'mail:api_base')",
+    ).all<{ key: string; value: string }>()
+    const map = new Map(results.map((r) => [r.key, r.value]))
+    return json(request, {
+      from: map.get('mail:from') || '',
+      apiBase: map.get('mail:api_base') || '',
+      configured: !!cfg,
+    })
+  }
+  if (path === '/api/admin/mail' && request.method === 'POST') {
+    const body = (await request.json().catch(() => null)) as {
+      apiKey?: string
+      from?: string
+      apiBase?: string
+    } | null
+    if (body && 'apiKey' in body) await setConfigValue(env, 'mail:resend_api_key', (body.apiKey || '').trim())
+    if (body && 'from' in body) await setConfigValue(env, 'mail:from', (body.from || '').trim())
+    if (body && 'apiBase' in body) await setConfigValue(env, 'mail:api_base', (body.apiBase || '').trim())
+    await audit(env, 'mail.config')
+    return json(request, { ok: true })
+  }
   if (path === '/api/admin/meting/test' && request.method === 'POST') {
     const cfg = await getMetingConfig(env)
     if (!cfg) return json(request, { error: '先填写 Meting-API 地址和 Token' }, 400)
@@ -1478,11 +1518,89 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
   if (path.startsWith('/api/together/')) {
     return handleTogether(request, env, path)
   }
+  if (path.startsWith('/api/auth/')) return handleAuth(request, env, path)
   if (path.startsWith('/api/admin/')) return handleAdmin(request, env, path)
 
   return json(request, { error: 'not found' }, 404)
 }
 
+
+// ------------------------------------------------------ user accounts
+
+function userCookieHeader(token: string, maxAge: number): string {
+  return `${USER_SESSION_COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`
+}
+
+async function currentUser(request: Request, env: Env): Promise<AccountUser | null> {
+  const cookie = request.headers.get('Cookie') || ''
+  const match = cookie.match(new RegExp(`(?:^|;\\s*)${USER_SESSION_COOKIE}=([^;]+)`))
+  if (!match) return null
+  const userId = await verifyUserSession(env.SESSION_SECRET, match[1])
+  if (!userId) return null
+  await ensureAccountTables(env.DB)
+  return getUser(env.DB, userId)
+}
+
+async function userPayload(env: Env, user: AccountUser) {
+  const identities = await listIdentities(env.DB, user.id)
+  return {
+    id: user.id,
+    displayName: user.displayName,
+    providers: identities.map((i) => i.provider),
+  }
+}
+
+async function handleAuth(request: Request, env: Env, path: string): Promise<Response> {
+  const ip = request.headers.get('CF-Connecting-IP') || ''
+  if (path === '/api/auth/methods' && request.method === 'GET') {
+    await ensureAccountTables(env.DB)
+    return json(request, { email: !!(await getMailConfig(env.DB)), github: false })
+  }
+  if (path === '/api/auth/email/request' && request.method === 'POST') {
+    const body = (await request.json().catch(() => null)) as { email?: string } | null
+    const email = normalizeEmail(String(body?.email ?? ''))
+    if (!isValidEmail(email)) return json(request, { error: 'invalid_email' }, 400)
+    const result = await requestEmailCode(env, email, ip)
+    if (!result.ok) {
+      const status = result.error === 'mail_not_configured' ? 503 : result.error === 'rate_limited' ? 429 : 502
+      return json(request, { error: result.error }, status)
+    }
+    return json(request, { ok: true })
+  }
+  if (path === '/api/auth/email/verify' && request.method === 'POST') {
+    const body = (await request.json().catch(() => null)) as { email?: string; code?: string } | null
+    const email = normalizeEmail(String(body?.email ?? ''))
+    const code = String(body?.code ?? '')
+    if (!isValidEmail(email) || !/^\d{6}$/.test(code)) {
+      return json(request, { error: 'code_invalid' }, 400)
+    }
+    const result = await verifyEmailCode(env, email, code)
+    if (!result.ok) return json(request, { error: result.error }, 401)
+    const token = await mintUserSession(env.SESSION_SECRET, result.user.id)
+    return json(
+      request,
+      { user: await userPayload(env, result.user) },
+      200,
+      { 'Set-Cookie': userCookieHeader(token, USER_SESSION_MAX_AGE) },
+    )
+  }
+  if (path === '/api/auth/me' && request.method === 'GET') {
+    const user = await currentUser(request, env)
+    return json(request, { user: user ? await userPayload(env, user) : null })
+  }
+  if (path === '/api/auth/me' && request.method === 'PATCH') {
+    const user = await currentUser(request, env)
+    if (!user) return json(request, { error: 'unauthorized' }, 401)
+    const body = (await request.json().catch(() => null)) as { displayName?: string } | null
+    const result = await renameUser(env.DB, user.id, String(body?.displayName ?? ''))
+    if (!result.ok) return json(request, { error: result.error }, 400)
+    return json(request, { user: await userPayload(env, result.user) })
+  }
+  if (path === '/api/auth/logout' && request.method === 'POST') {
+    return json(request, { ok: true }, 200, { 'Set-Cookie': userCookieHeader('', 0) })
+  }
+  return json(request, { error: 'not found' }, 404)
+}
 
 // ------------------------------------------------------ listen together
 

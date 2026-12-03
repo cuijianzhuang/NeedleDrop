@@ -20,6 +20,7 @@
   <!-- Footer area - fixed at the bottom -->
   <TogetherBar v-if="!isAdmin" />
   <TogetherPanel v-if="!isAdmin" />
+  <LoginDialog v-if="!isAdmin" />
 
   <div v-if="!isAdmin" class="footer public-ui">
     <div class="flex items-center footer-row">
@@ -90,6 +91,8 @@ import { useLibraryStore } from './store/libraryStore';
 import TransitionOverlay from './components/TransitionOverlay.vue';
 import TogetherBar from './components/TogetherBar.vue';
 import TogetherPanel from './components/TogetherPanel.vue';
+import LoginDialog from './components/LoginDialog.vue';
+import { useUserStore } from './store/userStore';
 import { audioRef, scratchSoundRef } from './utils/audioElements';
 import scratchSound from './assets/scratch.m4a';
 
@@ -198,6 +201,7 @@ onMounted(() => {
   // Start the library load at the app root so the boot splash can
   // resolve on every public route; views reuse the cached result.
   void libraryStore.fetchLibrary();
+  void useUserStore().fetchMe();
 });
 </script>
 
