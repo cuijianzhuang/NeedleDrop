@@ -1,14 +1,19 @@
 <script setup lang="ts">
-// Listen Together — the room route. It renders the ordinary player
-// (the room engine drives playerStore, so the stage, record and
-// lyrics all follow the room) and owns the join: a shared link lands
-// here, we join the room, and the global room bar/panel (App level)
-// take it from there. Leaving is explicit (the bar's 离开 button) —
-// navigating away keeps the room, like a call running in the
-// background.
+// Listen Together — the room route (OPENMUSIC-REPLICA batch 1). The
+// page is the three-column room (header / hot / queue / chat / player
+// bar); the playback engine still lives in AlbumPlayer, mounted
+// hidden — its audio wiring drives playerStore and the room engine
+// syncs it, exactly as when the stage was visible. Joining, password
+// fragments and the error/kick/dissolve redirects are unchanged.
 import { onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AlbumPlayer from './AlbumPlayer.vue'
+import RoomConnecting from '../components/RoomConnecting.vue'
+import RoomHeader from '../components/RoomHeader.vue'
+import RoomHotPanel from '../components/RoomHotPanel.vue'
+import RoomQueueList from '../components/RoomQueueList.vue'
+import RoomChatPanel from '../components/RoomChatPanel.vue'
+import RoomPlayerBar from '../components/RoomPlayerBar.vue'
 import { useTogetherStore } from '../store/togetherStore'
 
 const route = useRoute()
@@ -64,5 +69,82 @@ watch(
 </script>
 
 <template>
-  <AlbumPlayer />
+  <div class="room-page">
+    <RoomConnecting v-if="together.status !== 'joined'" />
+    <template v-else>
+      <RoomHeader />
+      <main class="room-grid" :class="{ pure: together.pureMode }">
+        <RoomHotPanel class="col-hot" />
+        <RoomQueueList class="col-queue" />
+        <RoomChatPanel class="col-chat" />
+      </main>
+      <RoomPlayerBar />
+    </template>
+    <div class="engine-host" aria-hidden="true">
+      <AlbumPlayer />
+    </div>
+  </div>
 </template>
+
+<style scoped>
+.room-page {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: #09090b;
+  color: #eceae5;
+  z-index: 500;
+}
+.room-grid {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: 1680px;
+  margin: 0 auto;
+  box-sizing: border-box;
+  padding: 10px 16px 14px;
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr) 340px;
+  gap: 16px;
+}
+.room-grid.pure {
+  grid-template-columns: minmax(0, 768px);
+  justify-content: center;
+}
+.room-grid.pure .col-hot,
+.room-grid.pure .col-chat {
+  display: none;
+}
+/* The engine keeps its real layout box off-screen so AlbumPlayer's
+   measurements and transitions run harmlessly while invisible. */
+.engine-host {
+  position: fixed;
+  left: -10000px;
+  top: 0;
+  width: 1440px;
+  height: 900px;
+  visibility: hidden;
+  pointer-events: none;
+}
+@media (max-width: 1023px) {
+  .room-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: min-content;
+    overflow-y: auto;
+    padding: 8px 12px 12px;
+  }
+  .col-hot {
+    max-height: 300px;
+  }
+  .col-queue {
+    height: 58vh;
+  }
+  .col-chat {
+    height: 54vh;
+  }
+  .room-grid.pure {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+</style>
