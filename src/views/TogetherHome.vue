@@ -26,7 +26,13 @@ const joinCode = ref(typeof route.query.code === 'string' ? route.query.code.toU
 const joinPassword = ref('')
 const busy = ref(false)
 const errorText = ref(
-  route.query.error === 'bad_password' ? '房间密码不正确，重新输入试试' : '',
+  route.query.error === 'bad_password'
+    ? '房间密码不正确，重新输入试试'
+    : route.query.error === 'name_taken'
+      ? '该用户名已绑定房间里的成员（身份按用户名认），换个用户名试试'
+      : route.query.error === 'room_full'
+        ? '房间满员了'
+        : '',
 )
 
 interface RecentCard extends RecentRoom {
