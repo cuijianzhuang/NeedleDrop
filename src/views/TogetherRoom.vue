@@ -40,9 +40,9 @@ watch(
 watch(
   () => together.joinError,
   (err) => {
-    if (err === 'bad_password' || err === 'room_full') {
+    if (err === 'bad_password' || err === 'room_full' || err === 'name_taken') {
       const code = String(route.params.code ?? '').toUpperCase()
-      sessionStorage.removeItem(`needledrop:pw:${code}`)
+      if (err === 'bad_password') sessionStorage.removeItem(`needledrop:pw:${code}`)
       void router.replace({ path: '/together', query: { code, error: err } })
     }
   },

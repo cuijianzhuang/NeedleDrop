@@ -377,6 +377,14 @@ export const useTogetherStore = defineStore('together', () => {
           joinError.value = 'room_full'
           status.value = 'error'
           socket?.close()
+        } else if (errCode === 'name_taken') {
+          if (status.value === 'joined') {
+            toast('该用户名已绑定房间里的成员')
+          } else {
+            joinError.value = 'name_taken'
+            status.value = 'error'
+            socket?.close()
+          }
         } else if (errCode === 'forbidden') {
           toast('房主没有开放这个操作')
         } else if (errCode === 'rate_limited') {

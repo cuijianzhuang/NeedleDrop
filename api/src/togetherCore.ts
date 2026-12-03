@@ -28,6 +28,8 @@ export interface Member {
   name: string
   role: 'owner' | 'member'
   joinedAt: number
+  /** True for the member who created the room; survives id rebinds. */
+  creator?: boolean
 }
 
 export interface ChatMessage {
@@ -67,6 +69,11 @@ export interface RoomMeta {
   code: string
   name: string
   ownerId: string
+  /** The creator's guestId at creation; absent in pre-binding saves. */
+  creatorId?: string
+  /** The creator's username: the binding that survives their final
+   *  leave, so the room can return to them when they come back. */
+  creatorName?: string
   passwordHash: string | null
   settings: RoomSettings
   createdAt: number
@@ -93,6 +100,12 @@ const CHAT_MIN_INTERVAL_MS = 1000
 function ok(frames: OutFrame[] = []): CoreResult {
   return { ok: true, frames }
 }
+/** Identity binding key: a room binds identity to the username,
+ * compared trimmed and case-insensitively. */
+export function togetherNameKey(name: string): string {
+  return name.trim().toLowerCase()
+}
+
 function err(error: string): CoreResult {
   return { ok: false, error, frames: [] }
 }
@@ -216,24 +229,92 @@ export class RoomCore {
     name: string,
     now: number,
     online: Set<string>,
-  ): CoreResult & { welcome?: Record<string, unknown> } {
+  ): CoreResult & { welcome?: Record<string, unknown>; reboundFrom?: string } {
     const cleanName = (name || '访客').trim().slice(0, 24) || '访客'
     const existing = this.members.get(guestId)
+    let reboundFrom: string | undefined
+    let joinedNote = `${cleanName} 加入了房间`
     if (existing) {
-      existing.name = cleanName
+      // A reconnect may carry a new display name — unless that name is
+      // bound to a different member, in which case keep the old one.
+      const key = togetherNameKey(cleanName)
+      const taken = [...this.members.values()].some(
+        (m) => m.guestId !== guestId && togetherNameKey(m.name) === key,
+      )
+      if (!taken) existing.name = cleanName
     } else {
-      this.members.set(guestId, {
-        guestId,
-        name: cleanName,
-        role: guestId === this.meta.ownerId ? 'owner' : 'member',
-        joinedAt: now,
-      })
+      // Identity binding: the username IS the identity in a room. If
+      // it belongs to a member who is currently offline, this join
+      // rebinds that member record (role, queue credit, chat identity)
+      // to the new guestId instead of creating a duplicate person.
+      // If the holder is online, the name is taken.
+      const key = togetherNameKey(cleanName)
+      const sameName = [...this.members.values()].filter(
+        (m) => togetherNameKey(m.name) === key,
+      )
+      if (sameName.some((m) => online.has(m.guestId))) {
+        return err('name_taken')
+      }
+      const bind = sameName[0]
+      if (bind) {
+        reboundFrom = bind.guestId
+        const oldId = bind.guestId
+        bind.guestId = guestId
+        bind.name = cleanName
+        // Keep the roster position: rebuild the map swapping the key.
+        const rebuilt = new Map<string, Member>()
+        for (const [k, v] of this.members) rebuilt.set(k === oldId ? guestId : k, v)
+        this.members = rebuilt
+        if (bind.role === 'owner') {
+          this.meta.ownerId = guestId
+        } else if (bind.creator) {
+          // The creator came back: the room returns to them and the
+          // interim (auto-transferred) owner steps back to member.
+          const interim = this.members.get(this.meta.ownerId)
+          if (interim && interim.guestId !== guestId) interim.role = 'member'
+          bind.role = 'owner'
+          this.meta.ownerId = guestId
+        }
+        for (const item of this.queue) {
+          if (item.requestedBy.guestId === oldId) item.requestedBy.guestId = guestId
+        }
+        for (const msg of this.chatLog) {
+          if (msg.guestId === oldId) msg.guestId = guestId
+        }
+        if (this.pendingRequest?.by === oldId) this.pendingRequest.by = guestId
+        joinedNote = `${cleanName} 回来了`
+      } else {
+        // The creator's binding lives in the meta, not the member
+        // record: even after a final leave removed their record,
+        // returning under the creator's username restores ownership.
+        const isCreator =
+          (!!this.meta.creatorId && guestId === this.meta.creatorId) ||
+          (!!this.meta.creatorName &&
+            togetherNameKey(cleanName) === togetherNameKey(this.meta.creatorName))
+        let role: 'owner' | 'member' =
+          guestId === this.meta.ownerId ? 'owner' : 'member'
+        if (isCreator && role !== 'owner') {
+          const interim = this.members.get(this.meta.ownerId)
+          if (interim) interim.role = 'member'
+          this.meta.ownerId = guestId
+          role = 'owner'
+          joinedNote = `${cleanName} 回来了`
+        }
+        this.members.set(guestId, {
+          guestId,
+          name: cleanName,
+          role,
+          joinedAt: now,
+          creator: isCreator,
+        })
+      }
     }
     const frames: OutFrame[] = [this.membersFrame(online)]
-    if (!existing) frames.push(this.systemChat(`${cleanName} 加入了房间`, now))
+    if (!existing) frames.push(this.systemChat(joinedNote, now))
     return {
       ok: true,
       frames,
+      reboundFrom,
       welcome: {
         type: 'welcome',
         self: { guestId, role: guestId === this.meta.ownerId ? 'owner' : 'member' },
@@ -318,7 +399,13 @@ export class RoomCore {
   rename(guestId: string, name: string, online: Set<string>): CoreResult {
     const member = this.members.get(guestId)
     if (!member) return err('not_in_room')
-    member.name = (name || member.name).trim().slice(0, 24) || member.name
+    const cleanName = (name || member.name).trim().slice(0, 24) || member.name
+    const key = togetherNameKey(cleanName)
+    const taken = [...this.members.values()].some(
+      (m) => m.guestId !== guestId && togetherNameKey(m.name) === key,
+    )
+    if (taken) return err('name_taken')
+    member.name = cleanName
     return ok([this.membersFrame(online)])
   }
 

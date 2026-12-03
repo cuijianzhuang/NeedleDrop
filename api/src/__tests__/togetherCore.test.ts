@@ -198,3 +198,56 @@ describe('RoomCore ownership transfer and kick', () => {
     expect(restored.meta.settings.announcement).toBe('')
   })
 })
+
+// ---- identity binding: the username is the identity -------------------------
+
+describe('username identity binding', () => {
+  it('rebinds an offline member to a new guestId, keeping queue credit', () => {
+    const { core, online } = roomWithTwo()
+    core.addSongs('guest-2', [SONG], 1_002_000)
+    core.chat('guest-2', '我先走了', 1_003_000)
+    // 阿珍 is offline now (not in the online set); she returns with a
+    // fresh guestId but the same username.
+    const res = core.join('guest-9', '阿珍', 1_004_000, new Set(['owner-1']))
+    expect(res.ok).toBe(true)
+    expect(res.reboundFrom).toBe('guest-2')
+    expect(core.members.has('guest-2')).toBe(false)
+    expect(core.members.get('guest-9')?.name).toBe('阿珍')
+    expect(core.queue.find((q) => q.title === '歌一')?.requestedBy.guestId).toBe('guest-9')
+    expect(core.chatLog.find((c) => c.text === '我先走了')?.guestId).toBe('guest-9')
+    expect(res.welcome?.self).toMatchObject({ guestId: 'guest-9' })
+    void online
+  })
+
+  it('rejects a name whose holder is online', () => {
+    const { core, online } = roomWithTwo()
+    const res = core.join('guest-9', '阿珍', 1_002_000, online)
+    expect(res.ok).toBe(false)
+    expect(res.error).toBe('name_taken')
+    expect(core.members.has('guest-9')).toBe(false)
+  })
+
+  it('restores the creator as owner after a final leave transferred the room', () => {
+    const core = new RoomCore({ ...meta(), creatorId: 'owner-1', creatorName: '房主' })
+    const online = new Set<string>(['owner-1', 'guest-2'])
+    core.join('owner-1', '房主', 1_000_000, online)
+    core.join('guest-2', '阿珍', 1_001_000, online)
+    core.leave('owner-1', 1_002_000, new Set(['guest-2']))
+    expect(core.meta.ownerId).toBe('guest-2')
+    expect(core.members.has('owner-1')).toBe(false)
+    const res = core.join('owner-9', '房主', 1_003_000, new Set(['guest-2']))
+    expect(res.ok).toBe(true)
+    expect(core.meta.ownerId).toBe('owner-9')
+    expect(core.members.get('owner-9')?.role).toBe('owner')
+    expect(core.members.get('owner-9')?.creator).toBe(true)
+    expect(core.members.get('guest-2')?.role).toBe('member')
+  })
+
+  it('blocks renaming into a bound name', () => {
+    const { core, online } = roomWithTwo()
+    const res = core.rename('owner-1', '阿珍', online)
+    expect(res.ok).toBe(false)
+    expect(res.error).toBe('name_taken')
+    expect(core.members.get('owner-1')?.name).toBe('房主')
+  })
+})

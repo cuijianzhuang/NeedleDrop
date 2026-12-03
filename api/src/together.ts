@@ -8,7 +8,7 @@
 // becomes final, and room self-destruction 10 minutes after the last
 // socket goes away. All room semantics live in togetherCore.ts.
 
-import { RoomCore, type OutFrame } from './togetherCore'
+import { RoomCore, togetherNameKey, type OutFrame } from './togetherCore'
 import type { Env } from './handler'
 
 const LEAVE_GRACE_MS = 30_000
@@ -163,6 +163,8 @@ export class TogetherRoom {
         code: body.code,
         name: body.name,
         ownerId: body.ownerId,
+        creatorId: body.ownerId,
+        creatorName: body.ownerName,
         passwordHash: body.passwordHash,
         settings: { allowGuestControl: false, ownerOnlyRequest: false, announcement: '' },
         createdAt: Date.now(),
@@ -172,6 +174,7 @@ export class TogetherRoom {
         name: body.ownerName,
         role: 'owner',
         joinedAt: Date.now(),
+        creator: true,
       })
       await this.persist()
       try {
@@ -437,8 +440,15 @@ export class TogetherRoom {
       }
     }
     if (!core.members.has(guestId) && core.members.size >= 50) {
-      this.send(ws, { type: 'error', code: 'room_full' })
-      return
+      // A rebind to an offline member's username adds nobody new.
+      const key = togetherNameKey(name)
+      const bindable = [...core.members.values()].some(
+        (m) => togetherNameKey(m.name) === key && !this.onlineIds().has(m.guestId),
+      )
+      if (!bindable) {
+        this.send(ws, { type: 'error', code: 'room_full' })
+        return
+      }
     }
     ws.serializeAttachment({ guestId } satisfies SocketAttachment)
     // A rejoin inside the grace window cancels the pending departure.
@@ -448,6 +458,15 @@ export class TogetherRoom {
     }
     const online = this.onlineIds()
     const joined = core.join(guestId, name, now, online)
+    if (!joined.ok) {
+      this.send(ws, { type: 'error', code: joined.error ?? 'join_failed' })
+      return
+    }
+    if (joined.reboundFrom && this.shell.leaves[joined.reboundFrom]) {
+      // The rebound identity cancels the old id's pending departure.
+      delete this.shell.leaves[joined.reboundFrom]
+      await this.scheduleAlarm()
+    }
     if (joined.welcome) this.send(ws, joined.welcome)
     this.deliver(joined.frames)
     await this.persist()
