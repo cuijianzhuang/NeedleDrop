@@ -443,7 +443,7 @@ function onSongCard(message: { songRef?: string }): void {
       </section>
     </template>
 
-    <template v-else>
+    <template v-if="!showRequest && !showShare">
       <nav class="tp-tabs">
         <button :class="{ active: together.panelTab === 'queue' }" @click="together.panelTab = 'queue'">
           队列 · {{ together.queue.length }}
@@ -988,7 +988,15 @@ function onSongCard(message: { songRef?: string }): void {
   border-radius: 8px;
 }
 .tp-emoji-row button:hover { background: rgba(255, 255, 255, 0.08); }
-.tp-chat-emoji { background: none; border: none; font-size: 16px; cursor: pointer; padding: 4px 2px; }
+.tp-chat-emoji {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 999px;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 5px 8px;
+}
 .tp-dissolve {
   width: 100%;
   margin-top: 14px;
