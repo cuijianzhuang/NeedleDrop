@@ -15,7 +15,7 @@ const visibleMembers = computed(() => together.members.slice(0, 4))
 const extraMembers = computed(() => Math.max(0, together.members.length - visibleMembers.value.length))
 
 async function copyLink(): Promise<void> {
-  const url = `${window.location.origin}/together/${together.code}`
+  const url = together.shareUrl()
   try {
     await navigator.clipboard.writeText(url)
     together.toast('邀请链接已复制')
@@ -38,7 +38,7 @@ function openPanel(): void {
       退出纯净
     </button>
     <div v-if="!together.pureMode" class="room-bar" :class="{ 'panel-open': together.panelOpen }">
-      <span class="room-dot" />
+      <span class="room-dot" :class="{ reconnecting: together.connection === 'reconnecting' }" />
       <span class="room-code">{{ together.code }}</span>
       <span class="room-name">{{ together.roomName }}</span>
       <span v-if="together.isOwner" class="owner-badge">房主</span>
@@ -52,7 +52,7 @@ function openPanel(): void {
         >{{ (m.name || '客').slice(0, 1) }}</span>
         <span v-if="extraMembers" class="room-avatar more">+{{ extraMembers }}</span>
       </span>
-      <span class="room-count">{{ together.onlineCount }} 人在线</span>
+      <span class="room-count">{{ together.connection === 'reconnecting' ? '重连中…' : `${together.onlineCount} 人在线` }}</span>
       <button class="bar-btn" @click="together.setPureMode(true)">纯净</button>
       <button class="bar-btn copy-link" @click="copyLink">复制链接</button>
       <button class="bar-btn" @click="openPanel">{{ together.panelOpen ? '收起' : '房间' }}</button>
@@ -99,6 +99,14 @@ function openPanel(): void {
   color: #e8e6e1;
   font-size: 12.5px;
   white-space: nowrap;
+}
+.room-dot.reconnecting {
+  background: #f5a623;
+  box-shadow: 0 0 8px rgba(245, 166, 35, 0.8);
+  animation: room-dot-pulse 1.1s ease-in-out infinite;
+}
+@keyframes room-dot-pulse {
+  50% { opacity: 0.35; }
 }
 .room-dot {
   width: 7px;

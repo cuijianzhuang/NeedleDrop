@@ -63,6 +63,8 @@ export interface RoomSettings {
   ownerOnlyRequest: boolean
   /** Owner-set announcement shown at the top of the room panel. */
   announcement: string
+  /** Persistent rooms never auto-destroy when empty. */
+  persistent: boolean
 }
 
 export interface RoomMeta {
@@ -110,12 +112,21 @@ function err(error: string): CoreResult {
   return { ok: false, error, frames: [] }
 }
 
+export interface HotSong {
+  ref: string
+  title: string
+  artist: string
+  count: number
+}
+
 export class RoomCore {
   meta: RoomMeta
   members = new Map<string, Member>()
   queue: QueueItem[] = []
   playback: PlaybackState
   chatLog: ChatMessage[] = []
+  /** Per-ref request counts for the room's hot-songs list. */
+  hotCounts = new Map<string, HotSong>()
   pendingRequest: {
     kind: 'skip' | 'jump'
     by: string
@@ -169,6 +180,13 @@ export class RoomCore {
     this.playback.seq += 1
   }
 
+  /** Most-requested songs in this room, for the request view. */
+  hotSongs(limit = 5): HotSong[] {
+    return [...this.hotCounts.values()]
+      .sort((a, b) => b.count - a.count)
+      .slice(0, limit)
+  }
+
   private stateFrame(now: number): OutFrame {
     return {
       to: 'all',
@@ -176,6 +194,7 @@ export class RoomCore {
         type: 'state',
         playback: { ...this.playback },
         queue: this.queue,
+        hotSongs: this.hotSongs(),
         serverNow: now,
       },
     }
@@ -330,6 +349,7 @@ export class RoomCore {
         })),
         playback: { ...this.playback },
         queue: this.queue,
+        hotSongs: this.hotSongs(),
         chat: this.chatLog,
         serverNow: now,
       },
@@ -457,6 +477,16 @@ export class RoomCore {
       this.queue.push(item)
       unplayedRefs.add(song.ref)
       added += 1
+      const hot = this.hotCounts.get(song.ref)
+      if (hot) hot.count += 1
+      else {
+        this.hotCounts.set(song.ref, {
+          ref: song.ref,
+          title: item.title,
+          artist: item.artist,
+          count: 1,
+        })
+      }
       const card: ChatMessage = {
         id: `c${++this.chatCounter}`,
         guestId,
@@ -702,6 +732,9 @@ export class RoomCore {
     if (patch.announcement !== undefined) {
       this.meta.settings.announcement = String(patch.announcement).trim().slice(0, 120)
     }
+    if (patch.persistent !== undefined) {
+      this.meta.settings.persistent = !!patch.persistent
+    }
     if (patch.name) this.meta.name = String(patch.name).trim().slice(0, 40) || this.meta.name
     const frames: OutFrame[] = []
     if (patch.mode && patch.mode !== this.playback.mode) {
@@ -769,6 +802,7 @@ export class RoomCore {
       queue: this.queue,
       playback: this.playback,
       chatLog: this.chatLog,
+      hotCounts: [...this.hotCounts.values()],
       itemCounter: this.itemCounter,
       chatCounter: this.chatCounter,
     })
@@ -781,6 +815,7 @@ export class RoomCore {
       queue: QueueItem[]
       playback: PlaybackState
       chatLog: ChatMessage[]
+      hotCounts?: HotSong[]
       itemCounter: number
       chatCounter: number
     }
@@ -789,6 +824,7 @@ export class RoomCore {
       allowGuestControl: false,
       ownerOnlyRequest: false,
       announcement: '',
+      persistent: false,
       ...data.meta.settings,
     }
     const core = new RoomCore(data.meta)
@@ -796,6 +832,7 @@ export class RoomCore {
     core.queue = data.queue
     core.playback = data.playback
     core.chatLog = data.chatLog
+    core.hotCounts = new Map((data.hotCounts ?? []).map((h) => [h.ref, h]))
     core.itemCounter = data.itemCounter
     core.chatCounter = data.chatCounter
     return core

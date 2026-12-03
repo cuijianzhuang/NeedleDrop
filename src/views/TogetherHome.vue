@@ -22,6 +22,7 @@ const route = useRoute()
 const nickname = ref(together.identity.name)
 const roomName = ref('')
 const createPassword = ref('')
+const createPersistent = ref(false)
 const joinCode = ref(typeof route.query.code === 'string' ? route.query.code.toUpperCase() : '')
 const joinPassword = ref('')
 const busy = ref(false)
@@ -32,7 +33,9 @@ const errorText = ref(
       ? '该用户名已绑定房间里的成员（身份按用户名认），换个用户名试试'
       : route.query.error === 'room_full'
         ? '房间满员了'
-        : '',
+        : route.query.error === 'dissolved'
+          ? '房间已解散'
+          : '',
 )
 
 interface RecentCard extends RecentRoom {
@@ -69,6 +72,7 @@ async function onCreate(): Promise<void> {
     const code = await together.createAndJoin(
       roomName.value.trim() || undefined,
       createPassword.value || undefined,
+      createPersistent.value || undefined,
     )
     if (createPassword.value) {
       sessionStorage.setItem(`needledrop:pw:${code}`, createPassword.value)
@@ -140,6 +144,10 @@ function enterCurrent(): void {
       <label class="tg-field">
         <span>密码（可选）</span>
         <input v-model="createPassword" type="password" maxlength="64" placeholder="不设则凭链接进" @keyup.enter="onCreate" />
+      </label>
+      <label class="tg-check">
+        <input v-model="createPersistent" type="checkbox" />
+        <span>常驻房间（不自动散场，房码长期有效）</span>
       </label>
       <button class="tg-primary tg-create" :disabled="busy" @click="onCreate">+ 创建房间</button>
     </section>
@@ -290,6 +298,15 @@ function enterCurrent(): void {
   cursor: pointer;
   white-space: nowrap;
 }
+.tg-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: rgba(236, 234, 229, 0.75);
+  cursor: pointer;
+}
+.tg-check input { accent-color: #e5484d; width: 16px; height: 16px; }
 .tg-error {
   margin: 14px 0 0;
   color: #ff8a84;

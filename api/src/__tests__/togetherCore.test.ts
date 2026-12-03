@@ -251,3 +251,32 @@ describe('username identity binding', () => {
     expect(core.members.get('owner-1')?.name).toBe('房主')
   })
 })
+
+describe('hot songs + persistent rooms', () => {
+  it('counts requests per song and ranks the hot list', () => {
+    const { core } = roomWithTwo()
+    core.addSongs('owner-1', [SONG], 2_000_000)
+    core.addSongs('guest-2', [SONG2], 2_001_000)
+    // Skip past SONG: once played it leaves the unplayed window and
+    // can be requested again.
+    core.skip('owner-1', 2_002_000, new Set(['owner-1']))
+    core.addSongs('guest-2', [SONG], 2_004_000)
+    const hot = core.hotSongs()
+    expect(hot[0]).toMatchObject({ ref: SONG.ref, count: 2 })
+    expect(hot[1]).toMatchObject({ ref: SONG2.ref, count: 1 })
+    // Round-trips through persistence.
+    const restored = RoomCore.fromJSON(core.toJSON())
+    expect(restored.hotSongs()[0]).toMatchObject({ ref: SONG.ref, count: 2 })
+  })
+
+  it('lets the owner toggle persistence; old saves default it off', () => {
+    const { core } = roomWithTwo()
+    const res = core.updateSettings('owner-1', { persistent: true }, 2_000_000)
+    expect(res.ok).toBe(true)
+    expect(core.meta.settings.persistent).toBe(true)
+    const raw = JSON.parse(core.toJSON()) as { meta: { settings: Record<string, unknown> } }
+    delete raw.meta.settings.persistent
+    const restored = RoomCore.fromJSON(JSON.stringify(raw))
+    expect(restored.meta.settings.persistent).toBe(false)
+  })
+})

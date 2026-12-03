@@ -1498,6 +1498,7 @@ async function handleTogether(request: Request, env: Env, path: string): Promise
       password?: string
       guestId?: string
       hostName?: string
+      persistent?: boolean
     } | null
     const guestId = String(body?.guestId ?? '').slice(0, 64)
     const hostName = String(body?.hostName ?? '访客').trim().slice(0, 24) || '访客'
@@ -1509,6 +1510,7 @@ async function handleTogether(request: Request, env: Env, path: string): Promise
       ownerId: guestId,
       ownerName: hostName,
       password: body?.password ? String(body.password).slice(0, 64) : undefined,
+      persistent: !!body?.persistent,
     })
     if ('error' in created) return json(request, { error: created.error }, 500)
     await audit(env, 'together.room_create', created.code)

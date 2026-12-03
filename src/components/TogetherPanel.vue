@@ -80,6 +80,84 @@ function locateItem(itemId: string): void {
 // ------------------------------------------------------------ request view
 
 const showRequest = ref(false)
+
+// ------------------------------------------------------------ share view
+
+const showShare = ref(false)
+const qrDataUrl = ref('')
+async function toggleShare(): Promise<void> {
+  showShare.value = !showShare.value
+  if (showShare.value) {
+    showRequest.value = false
+    try {
+      const QRCode = (await import('qrcode')).default
+      qrDataUrl.value = await QRCode.toDataURL(together.shareUrl(), {
+        width: 220,
+        margin: 1,
+        color: { dark: '#141416', light: '#ffffff' },
+      })
+    } catch {
+      qrDataUrl.value = ''
+    }
+  }
+}
+async function copyShareLink(): Promise<void> {
+  const url = together.shareUrl()
+  try {
+    await navigator.clipboard.writeText(url)
+    together.toast('邀请链接已复制')
+  } catch {
+    together.toast(url)
+  }
+}
+
+// ------------------------------------------------------------ chat emoji
+
+const EMOJIS = ['❤️', '😂', '🎵', '👏', '🔥', '😭', '👍', '🌹', '🍻', '😴', '💃', '🎧']
+const showEmoji = ref(false)
+function insertEmoji(emoji: string): void {
+  chatInput.value = (chatInput.value + emoji).slice(0, 500)
+}
+
+// ------------------------------------------- hot songs (room + NetEase chart)
+
+interface HotChartRow extends PickRow {
+  count?: number
+}
+const hotChart = ref<HotChartRow[]>([])
+let hotChartTried = false
+async function loadHotChart(): Promise<void> {
+  if (hotChartTried) return
+  hotChartTried = true
+  try {
+    // The NetEase 热歌榜 playlist — the chart openmusic mirrors.
+    const chart = await neteaseApi.playlist(3778678)
+    hotChart.value = chart.songs.slice(0, 12).map((s) => ({
+      ref: `netease:${s.id}`,
+      title: s.name,
+      artist: s.artists,
+      cover: s.cover,
+      durationSec: s.duration,
+    }))
+  } catch {
+    hotChart.value = []
+  }
+}
+function openRequest(): void {
+  showRequest.value = !showRequest.value
+  if (showRequest.value) {
+    showShare.value = false
+    void loadHotChart()
+  }
+}
+
+// ------------------------------------------------------------ dissolve
+
+function onDissolve(): void {
+  if (window.confirm('解散房间？所有人都会被送回大厅，队列和聊天记录一并清空。')) {
+    together.dissolveRoom()
+  }
+}
 type RequestSource = 'library' | 'netease' | SourceServer
 const requestSource = ref<RequestSource>('netease')
 const keywords = ref('')
@@ -244,12 +322,20 @@ function onSongCard(message: { songRef?: string }): void {
         <span class="tp-code">{{ together.code }}</span>
       </div>
       <div class="tp-head-actions">
-        <button class="tp-add" :class="{ on: showRequest }" @click="showRequest = !showRequest">
+        <button class="tp-add" :class="{ on: showShare }" @click="toggleShare">分享</button>
+        <button class="tp-add" :class="{ on: showRequest }" @click="openRequest">
           {{ showRequest ? '完成' : '+ 点歌' }}
         </button>
         <button class="tp-close" aria-label="关闭面板" @click="together.panelOpen = false">×</button>
       </div>
     </header>
+
+    <section v-if="showShare" class="tp-body tp-share">
+      <img v-if="qrDataUrl" :src="qrDataUrl" alt="进房二维码" class="tp-qr" />
+      <p class="tp-share-url">{{ together.shareUrl() }}</p>
+      <button class="tp-share-copy" @click="copyShareLink">复制邀请链接</button>
+      <p class="tp-hint">扫码或点链接进房{{ together.hasPassword ? '（链接已带密码，免输入）' : '' }}</p>
+    </section>
 
     <template v-if="showRequest">
       <nav class="tp-tabs tp-sources">
@@ -271,6 +357,44 @@ function onSongCard(message: { songRef?: string }): void {
             <button :disabled="searching" @click="runSearch">{{ searching ? '…' : '搜索' }}</button>
           </div>
           <p v-if="searchError" class="tp-hint">{{ searchError }}</p>
+          <template v-if="!results.length && !keywords">
+            <template v-if="together.hotSongs.length">
+              <h5 class="tp-hot-title">本房间热门</h5>
+              <ul class="tp-picks">
+                <li v-for="hot in together.hotSongs" :key="`room-${hot.ref}`" class="tp-pick">
+                  <span class="tp-cover tp-cover-empty">♪</span>
+                  <span class="tp-song">
+                    <span class="tp-song-title">{{ hot.title }}</span>
+                    <span class="tp-song-meta">{{ hot.artist }} · 点过 {{ hot.count }} 次</span>
+                  </span>
+                  <button
+                    class="tp-add-btn"
+                    :disabled="addedRefs.has(hot.ref)"
+                    @click="addPick({ ref: hot.ref, title: hot.title, artist: hot.artist, cover: '', durationSec: null })"
+                  >{{ addedRefs.has(hot.ref) ? '已点' : '点歌' }}</button>
+                </li>
+              </ul>
+            </template>
+            <template v-if="requestSource === 'netease' && hotChart.length">
+              <h5 class="tp-hot-title">网易热歌榜</h5>
+              <ul class="tp-picks">
+                <li v-for="row in hotChart" :key="`chart-${row.ref}`" class="tp-pick">
+                  <img v-if="row.cover" :src="row.cover" alt="" class="tp-cover" />
+                  <span v-else class="tp-cover tp-cover-empty">♪</span>
+                  <span class="tp-song">
+                    <span class="tp-song-title">{{ row.title }}</span>
+                    <span class="tp-song-meta">{{ row.artist }}</span>
+                  </span>
+                  <span class="tp-dur">{{ fmt(row.durationSec) }}</span>
+                  <button
+                    class="tp-add-btn"
+                    :disabled="addedRefs.has(row.ref)"
+                    @click="addPick(row)"
+                  >{{ addedRefs.has(row.ref) ? '已点' : '点歌' }}</button>
+                </li>
+              </ul>
+            </template>
+          </template>
           <ul class="tp-picks">
             <li v-for="row in results" :key="row.ref" class="tp-pick">
               <img v-if="row.cover" :src="row.cover" alt="" class="tp-cover" />
@@ -405,7 +529,11 @@ function onSongCard(message: { songRef?: string }): void {
           </template>
           <p v-if="!together.chatLog.length" class="tp-empty">暂无消息，打个招呼吧</p>
         </div>
+        <div v-if="showEmoji" class="tp-emoji-row">
+          <button v-for="e in EMOJIS" :key="e" @click="insertEmoji(e)">{{ e }}</button>
+        </div>
         <div class="tp-chat-input">
+          <button class="tp-chat-emoji" title="表情" @click="showEmoji = !showEmoji">😊</button>
           <button
             v-if="together.isOwner"
             class="tp-chat-clear"
@@ -457,6 +585,14 @@ function onSongCard(message: { songRef?: string }): void {
               @change="together.updateSettings({ ownerOnlyRequest: ($event.target as HTMLInputElement).checked })"
             />
           </label>
+          <label class="tp-switch">
+            <span>常驻房间（不自动散场）</span>
+            <input
+              type="checkbox"
+              :checked="together.settings.persistent"
+              @change="together.updateSettings({ persistent: ($event.target as HTMLInputElement).checked })"
+            />
+          </label>
           <div class="tp-field">
             <span>房间公告</span>
             <div class="tp-field-row">
@@ -480,6 +616,7 @@ function onSongCard(message: { songRef?: string }): void {
               <button @click="savePassword">保存</button>
             </div>
           </div>
+          <button class="tp-dissolve" @click="onDissolve">解散房间</button>
           <div class="tp-mode">
             <span>播放模式</span>
             <div class="tp-mode-btns">
@@ -823,6 +960,46 @@ function onSongCard(message: { songRef?: string }): void {
   cursor: pointer;
 }
 .tp-switch input[type='checkbox'] { accent-color: #e5484d; width: 17px; height: 17px; flex: none; cursor: pointer; }
+.tp-share { align-items: center; text-align: center; padding: 18px 14px; }
+.tp-qr { width: 200px; height: 200px; border-radius: 12px; background: #fff; }
+.tp-share-url { font-size: 12px; color: rgba(236, 234, 229, 0.65); overflow-wrap: anywhere; margin: 12px 0 10px; }
+.tp-share-copy {
+  border: none;
+  border-radius: 999px;
+  background: #e5484d;
+  color: #fff;
+  font-size: 13.5px;
+  padding: 8px 20px;
+  cursor: pointer;
+}
+.tp-hot-title { margin: 12px 2px 6px; font-size: 12.5px; color: rgba(236, 234, 229, 0.75); font-weight: 600; }
+.tp-emoji-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 8px 4px 2px;
+}
+.tp-emoji-row button {
+  background: none;
+  border: none;
+  font-size: 20px;
+  cursor: pointer;
+  padding: 3px 5px;
+  border-radius: 8px;
+}
+.tp-emoji-row button:hover { background: rgba(255, 255, 255, 0.08); }
+.tp-chat-emoji { background: none; border: none; font-size: 16px; cursor: pointer; padding: 4px 2px; }
+.tp-dissolve {
+  width: 100%;
+  margin-top: 14px;
+  padding: 8px 0;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 122, 110, 0.4);
+  background: rgba(255, 122, 110, 0.08);
+  color: #ff9d94;
+  font-size: 13px;
+  cursor: pointer;
+}
 .tp-mode { margin-top: 8px; font-size: 13px; }
 .tp-mode-btns { display: flex; gap: 6px; margin-top: 7px; }
 .tp-mode-btns button {

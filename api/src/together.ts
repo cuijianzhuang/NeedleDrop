@@ -138,6 +138,11 @@ export class TogetherRoom {
       return
     }
     if (this.state.getWebSockets().length === 0 && this.shell.lastSocketGoneAt) {
+      // Persistent rooms stay: no destroy alarm at all.
+      if (this.core?.meta.settings.persistent) {
+        await this.state.storage.deleteAlarm()
+        return
+      }
       await this.state.setAlarm(this.shell.lastSocketGoneAt + EMPTY_DESTROY_MS)
       return
     }
@@ -166,7 +171,12 @@ export class TogetherRoom {
         creatorId: body.ownerId,
         creatorName: body.ownerName,
         passwordHash: body.passwordHash,
-        settings: { allowGuestControl: false, ownerOnlyRequest: false, announcement: '' },
+        settings: {
+          allowGuestControl: false,
+          ownerOnlyRequest: false,
+          announcement: '',
+          persistent: !!(body as { persistent?: boolean }).persistent,
+        },
         createdAt: Date.now(),
       })
       this.core.members.set(body.ownerId, {
@@ -208,19 +218,7 @@ export class TogetherRoom {
 
     if (path === '/close' && request.method === 'POST') {
       if (!this.core) return Response.json({ ok: true })
-      this.deliver([{ to: 'all', msg: { type: 'notice', text: '房间已被关闭' } }])
-      for (const ws of this.state.getWebSockets()) {
-        try {
-          ws.close(1000, 'room closed')
-        } catch {
-          // Already gone.
-        }
-      }
-      await this.markRegistryClosed()
-      this.core = null
-      this.shell = { leaves: {}, lastSocketGoneAt: null }
-      await this.state.storage.deleteAll()
-      await this.state.storage.deleteAlarm()
+      await this.closeRoomInternal('房间已被关闭')
       return Response.json({ ok: true })
     }
 
@@ -244,6 +242,25 @@ export class TogetherRoom {
   }
 
   // ---- WebSocket surface -------------------------------------------------------
+
+  /** Shared teardown for admin close and owner dissolve: clients get
+   *  a definitive room_closed frame (so they stop reconnecting and
+   *  leave the room view), sockets close, storage is wiped. */
+  private async closeRoomInternal(text: string): Promise<void> {
+    this.deliver([{ to: 'all', msg: { type: 'room_closed', text } }])
+    for (const ws of this.state.getWebSockets()) {
+      try {
+        ws.close(1000, 'room closed')
+      } catch {
+        // Already gone.
+      }
+    }
+    await this.markRegistryClosed()
+    this.core = null
+    this.shell = { leaves: {}, lastSocketGoneAt: null }
+    await this.state.storage.deleteAll()
+    await this.state.storage.deleteAlarm()
+  }
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
     if (!this.core) return
@@ -350,6 +367,14 @@ export class TogetherRoom {
         if (!result.ok) this.send(ws, { type: 'error', code: result.error })
         else this.deliver(result.frames)
         break
+      }
+      case 'dissolve_room': {
+        if (!core.isOwner(guestId)) {
+          this.send(ws, { type: 'error', code: 'forbidden' })
+          return
+        }
+        await this.closeRoomInternal('房主已解散房间')
+        return
       }
       case 'kick_member': {
         const targetId = String(msg.targetId ?? '')
@@ -532,6 +557,7 @@ export class TogetherRoom {
     const noSockets = this.state.getWebSockets().length === 0
     if (
       noSockets &&
+      !this.core.meta.settings.persistent &&
       this.shell.lastSocketGoneAt &&
       now - this.shell.lastSocketGoneAt >= EMPTY_DESTROY_MS
     ) {
@@ -554,7 +580,13 @@ export function roomStub(env: Env, code: string): DurableObjectStub {
 
 export async function createRoom(
   env: Env,
-  input: { name: string; ownerId: string; ownerName: string; password?: string },
+  input: {
+    name: string
+    ownerId: string
+    ownerName: string
+    password?: string
+    persistent?: boolean
+  },
 ): Promise<{ code: string } | { error: string }> {
   const passwordHash = input.password ? await sha256Hex(input.password) : null
   for (let attempt = 0; attempt < 5; attempt++) {
@@ -569,6 +601,7 @@ export async function createRoom(
           ownerId: input.ownerId,
           ownerName: input.ownerName,
           passwordHash,
+          persistent: !!input.persistent,
         }),
       }),
     )
