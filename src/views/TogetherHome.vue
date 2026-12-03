@@ -218,6 +218,18 @@ function enterCurrent(): void {
 </template>
 
 <style scoped>
+.tg-home::before {
+  /* The landing gets the same dark canvas as the room page; without
+     it the site-wide light texture shows through behind the dark
+     capsules and washes the page out. */
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(90% 55% at 50% 0%, rgba(229, 72, 77, 0.13), transparent 60%),
+    #0a0a0c;
+}
 .tg-home {
   position: relative;
   z-index: 1;
@@ -346,6 +358,7 @@ function enterCurrent(): void {
   white-space: nowrap;
 }
 .tg-check {
+  flex-basis: 100%;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -353,7 +366,7 @@ function enterCurrent(): void {
   color: rgba(236, 234, 229, 0.75);
   cursor: pointer;
 }
-.tg-check input { accent-color: #e5484d; width: 16px; height: 16px; }
+.tg-check input { accent-color: #e5484d; width: 16px; height: 16px; flex: none; margin: 0; }
 .tg-error {
   margin: 14px 0 0;
   color: #ff8a84;

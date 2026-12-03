@@ -111,6 +111,9 @@ export const useTogetherStore = defineStore('together', () => {
   const roomModal = ref<null | 'members' | 'settings' | 'share'>(null)
   // Which body the room page's middle column shows (batch 2).
   const queueView = ref<'queue' | 'search' | 'history'>('queue')
+  // Last time the server rejected a chat send (rate limit); the chat
+  // panel watches it to hand the user their draft back.
+  const chatRejectedAt = ref(0)
   const toasts = ref<Toast[]>([])
 
   const serverOffsetMs = ref(0)
@@ -435,6 +438,7 @@ export const useTogetherStore = defineStore('together', () => {
         } else if (errCode === 'forbidden') {
           toast('房主没有开放这个操作')
         } else if (errCode === 'rate_limited') {
+          chatRejectedAt.value = Date.now()
           toast('发得太快了，慢一点')
         }
         break
@@ -689,6 +693,7 @@ export const useTogetherStore = defineStore('together', () => {
     pendingRequest,
     roomModal,
     queueView,
+    chatRejectedAt,
     toasts,
     selfId,
     isOwner,

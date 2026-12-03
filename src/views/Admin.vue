@@ -149,8 +149,12 @@ function fmtTime(ts: string): string {
 function coverPreview(album: DraftAlbum): string {
   if (!album.cover_key) return ''
   if (/^(https?:)?\/\//i.test(album.cover_key) || album.cover_key.startsWith('/')) return album.cover_key
-  // cover_key stores the full path relative to the media root.
-  return resolveMediaUrl(`\${R2_PUBLIC_URL}/${album.cover_key}`, getSiteConfig().mediaBaseUrl)
+  // Mirror the publish composition in the API (buildLibrarySnapshot):
+  // ${R2_PUBLIC_URL}/<artist>/<folder>/<file>. Using the bare key alone
+  // 404s whenever the key is just a filename — the preview broke while
+  // the published site was fine.
+  const composed = `\${R2_PUBLIC_URL}/${[album.artist, album.folder, album.cover_key].filter(Boolean).join('/')}`
+  return resolveMediaUrl(composed, getSiteConfig().mediaBaseUrl)
 }
 
 async function run<T>(fn: () => Promise<T>, okMessage = ''): Promise<T | null> {

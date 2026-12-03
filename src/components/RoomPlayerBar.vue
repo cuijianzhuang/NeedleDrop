@@ -103,7 +103,7 @@ function toggleMute(): void {
           <p class="rbp-title">{{ player.currentSong?.title || '还没有在播的歌' }}</p>
           <p class="rbp-sub">
             <template v-if="lyricLine">{{ lyricLine }}</template>
-            <template v-else>{{ player.currentAlbum?.artist || '在队列里点一首开始' }}</template>
+            <template v-else>{{ together.currentItem?.artist || player.currentAlbum?.artist || '在队列里点一首开始' }}</template>
           </p>
         </div>
       </div>
