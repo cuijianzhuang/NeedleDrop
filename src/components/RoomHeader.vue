@@ -18,6 +18,11 @@ function openPanel(tab: 'queue' | 'members'): void {
   together.panelOpen = true
 }
 
+function openSearch(): void {
+  together.queueView = 'search'
+  document.querySelector('.col-queue')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+}
+
 async function copyShare(): Promise<void> {
   const url = together.shareUrl()
   try {
@@ -69,7 +74,7 @@ function leave(): void {
         class="rh-btn"
         @click="announceDismissed = !announceDismissed"
       >公告</button>
-      <button class="rh-btn accent" @click="openPanel('queue')">+ 点歌</button>
+      <button class="rh-btn accent" @click="openSearch">+ 点歌</button>
       <button class="rh-btn" @click="copyShare">分享</button>
       <button class="rh-btn" @click="openPanel('members')">成员</button>
       <button class="rh-btn" @click="together.setPureMode(!together.pureMode)">

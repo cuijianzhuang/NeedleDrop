@@ -18,6 +18,7 @@ import {
   rememberRoom,
   saveGuestIdentity,
   type RoomFrame,
+  rememberPlays,
 } from '../services/togetherService'
 import { usePlayerStore } from './playerStore'
 import { useLibraryStore } from './libraryStore'
@@ -108,6 +109,8 @@ export const useTogetherStore = defineStore('together', () => {
   const lastKickedAt = ref(0)
   const pureMode = ref(localStorage.getItem('needledrop:pure-mode') === '1')
   const panelTab = ref<'queue' | 'chat' | 'members'>('queue')
+  // Which body the room page's middle column shows (batch 2).
+  const queueView = ref<'queue' | 'search' | 'history'>('queue')
   const toasts = ref<Toast[]>([])
 
   const serverOffsetMs = ref(0)
@@ -503,6 +506,7 @@ export const useTogetherStore = defineStore('together', () => {
   }
 
   function leaveRoom(pausePlayer = true): void {
+    queueView.value = 'queue'
     socket?.close()
     socket = null
     stopEngine()
@@ -625,6 +629,7 @@ export const useTogetherStore = defineStore('together', () => {
       durationSec?: number | null
     }>,
   ): void {
+    rememberPlays(songs)
     sendAction({ type: 'add_songs', songs })
   }
 
@@ -684,6 +689,7 @@ export const useTogetherStore = defineStore('together', () => {
     pendingRequest,
     panelOpen,
     panelTab,
+    queueView,
     toasts,
     selfId,
     isOwner,
