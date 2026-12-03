@@ -37,7 +37,7 @@ function openPanel(): void {
     <button v-if="together.pureMode" class="pure-exit" @click="together.setPureMode(false)">
       退出纯净
     </button>
-    <div v-if="!together.pureMode" class="room-bar">
+    <div v-if="!together.pureMode" class="room-bar" :class="{ 'panel-open': together.panelOpen }">
       <span class="room-dot" />
       <span class="room-code">{{ together.code }}</span>
       <span class="room-name">{{ together.roomName }}</span>
@@ -54,7 +54,7 @@ function openPanel(): void {
       </span>
       <span class="room-count">{{ together.onlineCount }} 人在线</span>
       <button class="bar-btn" @click="together.setPureMode(true)">纯净</button>
-      <button class="bar-btn" @click="copyLink">复制链接</button>
+      <button class="bar-btn copy-link" @click="copyLink">复制链接</button>
       <button class="bar-btn" @click="openPanel">{{ together.panelOpen ? '收起' : '房间' }}</button>
       <button class="bar-btn danger" @click="together.leaveRoom()">离开</button>
     </div>
@@ -220,9 +220,31 @@ function openPanel(): void {
   to { opacity: 1; transform: none; }
 }
 @media (max-width: 767px) {
-  .room-bar { top: 108px; gap: 6px; padding: 5px 9px; font-size: 12px; }
+  /* On phones the player is the iPod shell, centred and nearly
+     full-width: a top bar inevitably lands across its screen and
+     covers the cover/title. The bar docks at the bottom instead —
+     below the shell, above the footer capsule — capped to the
+     shell's width, with the avatar stack folded away so every
+     control fits without spilling past the shell's edges. */
+  .room-bar {
+    top: auto;
+    bottom: 54px;
+    gap: 6px;
+    padding: 5px 9px;
+    font-size: 12px;
+    max-width: min(366px, calc(100vw - 20px));
+    box-sizing: border-box;
+    overflow: hidden;
+  }
+  .room-bar.panel-open { display: none; }
   .room-name { display: none; }
-  .approve-pill { top: 146px; }
+  .room-avatars { display: none; }
+  /* Sharing folds away on phones (the code itself is on the bar);
+     what remains — pure mode, panel, leave — fits the shell. */
+  .bar-btn.copy-link { display: none; }
+  .bar-btn { padding: 4px 7px; }
+  .approve-pill { top: auto; bottom: 98px; max-width: calc(100vw - 20px); }
+  .together-toasts { bottom: 142px; }
 }
 .pure-exit {
   position: fixed;
