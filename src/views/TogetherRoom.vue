@@ -14,6 +14,7 @@ import RoomHotPanel from '../components/RoomHotPanel.vue'
 import RoomQueueList from '../components/RoomQueueList.vue'
 import RoomChatPanel from '../components/RoomChatPanel.vue'
 import RoomPlayerBar from '../components/RoomPlayerBar.vue'
+import RoomModals from '../components/RoomModals.vue'
 import { useTogetherStore } from '../store/togetherStore'
 
 const route = useRoute()
@@ -79,6 +80,7 @@ watch(
         <RoomChatPanel class="col-chat" />
       </main>
       <RoomPlayerBar />
+      <RoomModals />
     </template>
     <div class="engine-host" aria-hidden="true">
       <AlbumPlayer />
