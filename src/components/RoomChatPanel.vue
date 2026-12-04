@@ -12,12 +12,26 @@ const listRef = ref<HTMLElement | null>(null)
 
 const EMOJIS = ['❤️', '😂', '🎵', '👏', '🔥', '😭', '👍', '🌹', '🍻', '😴', '💃', '🎧']
 
+const lastSent = ref<{ text: string; at: number } | null>(null)
+
 function sendChat(): void {
   const text = chatInput.value.trim()
   if (!text) return
   together.sendChat(text)
+  lastSent.value = { text, at: Date.now() }
   chatInput.value = ''
 }
+
+// If the server rate-limits the send, the message never lands — give
+// the draft back instead of silently dropping it.
+watch(
+  () => together.chatRejectedAt,
+  (at) => {
+    if (!at || !lastSent.value) return
+    if (Date.now() - lastSent.value.at > 5000) return
+    if (!chatInput.value) chatInput.value = lastSent.value.text
+  },
+)
 
 function insertEmoji(e: string): void {
   chatInput.value = (chatInput.value + e).slice(0, 500)

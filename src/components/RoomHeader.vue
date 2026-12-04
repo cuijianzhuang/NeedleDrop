@@ -331,7 +331,7 @@ function leave(): void {
 }
 .room-toasts {
   position: fixed;
-  bottom: 96px;
+  top: 128px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 1250;
