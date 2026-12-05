@@ -243,6 +243,10 @@ watch(
   cursor: pointer;
   padding: 4px;
   border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
 }
 .rc-emoji-row button:hover {
   background: rgba(255, 255, 255, 0.08);
@@ -263,6 +267,9 @@ watch(
   line-height: 1;
   cursor: pointer;
   padding: 6px 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 .rc-input input {
   flex: 1;

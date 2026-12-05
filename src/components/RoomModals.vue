@@ -216,6 +216,11 @@ async function copyShareLink(): Promise<void> {
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.1);
   color: #eceae5;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  padding: 0;
   width: 28px;
   height: 28px;
   border-radius: 50%;

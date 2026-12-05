@@ -731,6 +731,10 @@ watch(
   cursor: pointer;
   padding: 4px;
   opacity: 0.85;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
 }
 @media (hover: none) {
   .rq-actions {

@@ -72,7 +72,17 @@ watch(
   (err) => {
     if (err === 'bad_password' || err === 'room_full' || err === 'name_taken') {
       const code = String(route.params.code ?? '').toUpperCase()
-      if (err === 'bad_password') sessionStorage.removeItem(`needledrop:pw:${code}`)
+      // Discard the stored password only when the failed attempt
+      // actually presented it — an attempt that sent no password (or
+      // a different one) must not wipe a stored password that was
+      // never tried.
+      if (err === 'bad_password') {
+        const key = `needledrop:pw:${code}`
+        const storedPw = sessionStorage.getItem(key)
+        if (storedPw && together.lastJoinPassword === storedPw) {
+          sessionStorage.removeItem(key)
+        }
+      }
       void router.replace({ path: '/together', query: { code, error: err } })
     }
   },
