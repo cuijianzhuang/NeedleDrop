@@ -260,6 +260,9 @@ function toggleMute(): void {
   cursor: pointer;
   padding: 6px;
   line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 .rbp-btn.play {
   width: 42px;

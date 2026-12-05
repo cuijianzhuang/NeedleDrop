@@ -114,6 +114,10 @@ export const useTogetherStore = defineStore('together', () => {
   // Last time the server rejected a chat send (rate limit); the chat
   // panel watches it to hand the user their draft back.
   const chatRejectedAt = ref(0)
+  // The password the in-flight/last join attempt presented (null =
+  // none). The room page compares it with the stored password before
+  // discarding the stored one after a bad_password failure.
+  const lastJoinPassword = ref<string | null>(null)
   const toasts = ref<Toast[]>([])
 
   const serverOffsetMs = ref(0)
@@ -461,6 +465,7 @@ export const useTogetherStore = defineStore('together', () => {
     leaveRoom(false)
     code.value = roomCode.toUpperCase()
     joinPassword = password
+    lastJoinPassword.value = password ?? null
     status.value = 'connecting'
     joinError.value = null
     socket = new RoomSocket(
@@ -694,6 +699,7 @@ export const useTogetherStore = defineStore('together', () => {
     roomModal,
     queueView,
     chatRejectedAt,
+    lastJoinPassword,
     toasts,
     selfId,
     isOwner,

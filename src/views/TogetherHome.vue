@@ -107,7 +107,12 @@ async function join(code: string, password?: string): Promise<void> {
     return
   }
   if (password) sessionStorage.setItem(`needledrop:pw:${target}`, password)
-  await together.joinRoom(target, password)
+  // Rejoining from a recent-room card passes no password — fall back
+  // to the one stored when the room was created / joined / shared,
+  // or password rooms bounce with bad_password even though this
+  // browser knows the password perfectly well.
+  const stored = sessionStorage.getItem(`needledrop:pw:${target}`) ?? undefined
+  await together.joinRoom(target, password ?? (stored || undefined))
   busy.value = false
   void router.push(`/together/${target}`)
 }
@@ -491,6 +496,11 @@ function enterCurrent(): void {
 .tg-card-meta { font-size: 12px; color: rgba(240, 238, 233, 0.45); }
 .tg-card-code { font-family: ui-monospace, monospace; letter-spacing: 0.08em; color: #ff5a52; }
 .tg-forget {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  padding: 0;
   position: absolute;
   right: 8px;
   top: 6px;

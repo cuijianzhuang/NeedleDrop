@@ -293,6 +293,11 @@ function leave(): void {
   color: #a1a1aa;
   font-size: 15px;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  padding: 2px 6px;
 }
 .rh-approve {
   position: fixed;

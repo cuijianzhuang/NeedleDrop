@@ -249,6 +249,11 @@ const providerLabel = computed(
   background: rgba(255, 255, 255, 0.06);
   border: none;
   color: #eceae5;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  padding: 0;
   width: 30px;
   height: 30px;
   border-radius: 9px;
