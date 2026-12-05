@@ -5,7 +5,7 @@
 // hidden — its audio wiring drives playerStore and the room engine
 // syncs it, exactly as when the stage was visible. Joining, password
 // fragments and the error/kick/dissolve redirects are unchanged.
-import { onMounted, ref, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AlbumPlayer from './AlbumPlayer.vue'
 import RoomConnecting from '../components/RoomConnecting.vue'
@@ -15,6 +15,7 @@ import RoomQueueList from '../components/RoomQueueList.vue'
 import RoomChatPanel from '../components/RoomChatPanel.vue'
 import RoomPlayerBar from '../components/RoomPlayerBar.vue'
 import RoomModals from '../components/RoomModals.vue'
+import RoomImmersive from '../components/RoomImmersive.vue'
 import { useTogetherStore } from '../store/togetherStore'
 import { usePlayerStore } from '../store/playerStore'
 import { computed } from 'vue'
@@ -33,6 +34,9 @@ const ambientCover = computed(
 // Pure mode hides the chat column; the dock brings it back as a
 // right-side drawer (OPENMUSIC-REPLICA §3.8).
 const chatDockOpen = ref(false)
+onBeforeUnmount(() => {
+  together.immersive = false
+})
 watch(
   () => together.pureMode,
   (pure) => {
@@ -119,6 +123,7 @@ watch(
       >💬 聊天</button>
       <RoomChatPanel v-if="together.pureMode && chatDockOpen" class="chat-dock" />
       <RoomPlayerBar />
+      <RoomImmersive v-if="together.immersive" />
       <RoomModals />
     </template>
     <div class="engine-host" aria-hidden="true">

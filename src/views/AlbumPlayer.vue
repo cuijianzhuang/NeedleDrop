@@ -7,6 +7,7 @@ import { useLibraryStore } from '@/store/libraryStore';
 import { usePlayerStore, readLastPlayed } from '@/store/playerStore'; // Import the player store
 import { useSiteStore } from '@/store/siteStore';
 import { useTogetherStore } from '@/store/togetherStore';
+import { useUserStore } from '@/store/userStore';
 import { resolvePlayerSkin } from '@/config/site';
 import IpodPlayer from '@/components/IpodPlayer.vue'
 import CoverBackdrop from '../components/CoverBackdrop.vue';;
@@ -35,6 +36,7 @@ const libraryStore = useLibraryStore();
 const playerStore = usePlayerStore(); // Get instance of player store
 const siteStore = useSiteStore();
 const together = useTogetherStore();
+const userStore = useUserStore();
 // Mobile viewports always default to the iPod skin (config still wins
 // on larger screens; config 'ipod' shows iPod everywhere). Short
 // screens count as mobile too: a landscape phone is wide but only
@@ -391,6 +393,23 @@ function onNextTrack() {
   }
   playerStore.nextTrack();
 }
+const currentSongFavorited = computed(() => {
+  const song = playerStore.currentSong;
+  return song ? userStore.isFavorite(song.src) : false;
+});
+
+async function onToggleFavorite(): Promise<void> {
+  const song = playerStore.currentSong;
+  if (!song) return;
+  const ok = await userStore.toggleFavorite({
+    ref: song.src,
+    title: song.title,
+    artist: playerStore.currentAlbum?.artist ?? '',
+    cover: playerStore.currentCoverSrc || playerStore.currentAlbum?.coverSrc || '',
+  });
+  if (!ok) userStore.openLogin();
+}
+
 function onTogetherToggle() {
   // The room lives on its own page now (OPENMUSIC-REPLICA batch 3):
   // the toggle is the door to it, from anywhere.
@@ -1269,6 +1288,12 @@ onUnmounted(() => {
       :class="{ active: panelTab === 'lyrics' }"
       @click="togglePanel('lyrics')"
     >歌词</button>
+    <button
+      class="lyrics-toggle"
+      :class="{ active: currentSongFavorited }"
+      :title="currentSongFavorited ? '取消收藏' : '收藏这首'"
+      @click="onToggleFavorite"
+    >{{ currentSongFavorited ? '♥ 已收藏' : '♡ 收藏' }}</button>
     <button
       v-if="siteStore.config.togetherEnabled"
       class="lyrics-toggle"

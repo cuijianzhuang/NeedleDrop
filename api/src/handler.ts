@@ -15,7 +15,10 @@ import {
   getMailConfig,
   getUser,
   isValidEmail,
+  addFavorite,
+  listFavorites,
   listIdentities,
+  removeFavorite,
   mintUserSession,
   normalizeEmail,
   renameUser,
@@ -1596,6 +1599,42 @@ async function handleAuth(request: Request, env: Env, path: string): Promise<Res
     if (!result.ok) return json(request, { error: result.error }, 400)
     return json(request, { user: await userPayload(env, result.user) })
   }
+  if (path === '/api/auth/favorites' && request.method === 'GET') {
+    const user = await currentUser(request, env)
+    if (!user) return json(request, { error: 'unauthorized' }, 401)
+    return json(request, { favorites: await listFavorites(env.DB, user.id) })
+  }
+  if (path === '/api/auth/favorites' && request.method === 'POST') {
+    const user = await currentUser(request, env)
+    if (!user) return json(request, { error: 'unauthorized' }, 401)
+    const body = (await request.json().catch(() => null)) as {
+      ref?: string
+      title?: string
+      artist?: string
+      cover?: string
+    } | null
+    const ref = String(body?.ref ?? '').slice(0, 200)
+    if (!ref) return json(request, { error: 'missing ref' }, 400)
+    await addFavorite(
+      env.DB,
+      user.id,
+      {
+        ref,
+        title: String(body?.title ?? '').slice(0, 120),
+        artist: String(body?.artist ?? '').slice(0, 80),
+        cover: String(body?.cover ?? '').slice(0, 500),
+      },
+      Date.now(),
+    )
+    return json(request, { favorites: await listFavorites(env.DB, user.id) })
+  }
+  if (path === '/api/auth/favorites' && request.method === 'DELETE') {
+    const user = await currentUser(request, env)
+    if (!user) return json(request, { error: 'unauthorized' }, 401)
+    const ref = new URL(request.url).searchParams.get('ref') ?? ''
+    if (ref) await removeFavorite(env.DB, user.id, ref)
+    return json(request, { favorites: await listFavorites(env.DB, user.id) })
+  }
   if (path === '/api/auth/logout' && request.method === 'POST') {
     return json(request, { ok: true }, 200, { 'Set-Cookie': userCookieHeader('', 0) })
   }
@@ -1633,6 +1672,29 @@ async function handleTogether(request: Request, env: Env, path: string): Promise
     if ('error' in created) return json(request, { error: created.error }, 500)
     await audit(env, 'together.room_create', created.code)
     return json(request, { code: created.code })
+  }
+
+  if (path === '/api/together/hot' && request.method === 'GET') {
+    if (!(await togetherEnabled(env))) return json(request, { error: 'disabled' }, 403)
+    try {
+      await env.DB.prepare(
+        `CREATE TABLE IF NOT EXISTS together_hot_global (
+           ref TEXT PRIMARY KEY,
+           title TEXT NOT NULL DEFAULT '',
+           artist TEXT NOT NULL DEFAULT '',
+           cover TEXT NOT NULL DEFAULT '',
+           count INTEGER NOT NULL DEFAULT 0,
+           last_at INTEGER NOT NULL DEFAULT 0
+         )`,
+      ).run()
+      const rows = await env.DB.prepare(
+        `SELECT ref, title, artist, cover, count FROM together_hot_global
+          ORDER BY count DESC, last_at DESC LIMIT 30`,
+      ).all<{ ref: string; title: string; artist: string; cover: string; count: number }>()
+      return json(request, { songs: rows.results ?? [] })
+    } catch {
+      return json(request, { songs: [] })
+    }
   }
 
   const roomMatch = path.match(/^\/api\/together\/rooms\/([A-Z0-9]+)(\/ws)?$/)

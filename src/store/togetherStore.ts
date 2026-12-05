@@ -33,6 +33,7 @@ export interface RoomQueueItem {
   cover: string
   durationSec: number | null
   requestedBy: { guestId: string; name: string }
+  likes: string[]
 }
 
 export interface RoomMember {
@@ -109,8 +110,9 @@ export const useTogetherStore = defineStore('together', () => {
   const pureMode = ref(localStorage.getItem('needledrop:pure-mode') === '1')
   // Which room modal is open on the room page (batch 3).
   const roomModal = ref<null | 'members' | 'settings' | 'share'>(null)
+  const immersive = ref(false)
   // Which body the room page's middle column shows (batch 2).
-  const queueView = ref<'queue' | 'search' | 'history'>('queue')
+  const queueView = ref<'queue' | 'search' | 'history' | 'favorites'>('queue')
   // Last time the server rejected a chat send (rate limit); the chat
   // panel watches it to hand the user their draft back.
   const chatRejectedAt = ref(0)
@@ -531,6 +533,7 @@ export const useTogetherStore = defineStore('together', () => {
     chatLog.value = []
     pendingRequest.value = null
     roomModal.value = null
+    immersive.value = false
     appliedItemId.value = null
     appliedQueueSig.value = ''
     if (audioRef.value) audioRef.value.playbackRate = 1
@@ -646,6 +649,10 @@ export const useTogetherStore = defineStore('together', () => {
     sendAction({ type: 'add_songs', songs })
   }
 
+  function likeSong(itemId: string): void {
+    sendAction({ type: 'like_song', itemId })
+  }
+
   function removeSong(itemId: string): void {
     sendAction({ type: 'remove_song', itemId })
   }
@@ -701,6 +708,7 @@ export const useTogetherStore = defineStore('together', () => {
     chatLog,
     pendingRequest,
     roomModal,
+    immersive,
     queueView,
     chatRejectedAt,
     lastJoinPassword,
@@ -728,6 +736,7 @@ export const useTogetherStore = defineStore('together', () => {
     reportPlayError,
     reportDuration,
     addSongs,
+    likeSong,
     removeSong,
     moveSong,
     sendChat,

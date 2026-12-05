@@ -5,9 +5,10 @@
 import { onMounted, ref } from 'vue'
 import { useTogetherStore } from '../store/togetherStore'
 import { neteaseApi, type NeteaseSongItem } from '../services/neteaseService'
+import { fetchPlatformHot, type PlatformHotSong } from '../services/togetherService'
 
 const together = useTogetherStore()
-const tab = ref<'netease' | 'room'>('netease')
+const tab = ref<'netease' | 'platform' | 'room'>('netease')
 const chart = ref<NeteaseSongItem[]>([])
 const chartState = ref<'idle' | 'loading' | 'ok' | 'failed'>('idle')
 
@@ -23,9 +24,26 @@ async function loadChart(): Promise<void> {
   }
 }
 
-function setTab(next: 'netease' | 'room'): void {
+const platform = ref<PlatformHotSong[]>([])
+const platformState = ref<'idle' | 'loading' | 'ok' | 'failed'>('idle')
+
+async function loadPlatform(): Promise<void> {
+  if (platformState.value === 'loading' || platformState.value === 'ok') return
+  platformState.value = 'loading'
+  platform.value = await fetchPlatformHot()
+  platformState.value = platform.value.length ? 'ok' : 'failed'
+}
+
+function setTab(next: 'netease' | 'platform' | 'room'): void {
   tab.value = next
   if (next === 'netease') void loadChart()
+  if (next === 'platform') void loadPlatform()
+}
+
+function addPlatform(song: PlatformHotSong): void {
+  together.addSongs([
+    { ref: song.ref, title: song.title, artist: song.artist, cover: song.cover },
+  ])
 }
 
 function addNetease(song: NeteaseSongItem): void {
@@ -54,9 +72,33 @@ onMounted(() => void loadChart())
       <span class="rp-spacer"></span>
       <div class="rh-tabs">
         <button :class="{ on: tab === 'netease' }" @click="setTab('netease')">网易热榜</button>
+        <button :class="{ on: tab === 'platform' }" @click="setTab('platform')">平台热榜</button>
         <button :class="{ on: tab === 'room' }" @click="setTab('room')">本房间</button>
       </div>
     </header>
+
+    <template v-if="tab === 'platform'">
+      <ul class="rh-list">
+        <li
+          v-for="(song, i) in platform"
+          :key="song.ref"
+          class="rh-row"
+          @click="addPlatform(song)"
+        >
+          <span class="rh-rank" :class="{ top: i < 3 }">{{ i + 1 }}</span>
+          <img v-if="song.cover" :src="song.cover" alt="" class="rh-cover" />
+          <span v-else class="rh-cover rh-cover-empty">♪</span>
+          <span class="rh-song">
+            <span class="rh-song-title">{{ song.title }}</span>
+            <span class="rh-song-meta">{{ song.artist }}</span>
+          </span>
+          <span class="rh-count">点过 {{ song.count }} 次</span>
+          <span class="rh-add">点歌</span>
+        </li>
+      </ul>
+      <p v-if="platformState === 'loading'" class="rp-empty">平台热榜加载中…</p>
+      <p v-else-if="platformState === 'failed'" class="rp-empty">还没有跨房间的点歌记录</p>
+    </template>
 
     <template v-if="tab === 'netease'">
       <ul class="rh-list">
@@ -81,7 +123,7 @@ onMounted(() => void loadChart())
       <p v-else-if="chartState === 'ok' && !chart.length" class="rp-empty">热榜是空的</p>
     </template>
 
-    <template v-else>
+    <template v-if="tab === 'room'">
       <ul class="rh-list">
         <li
           v-for="(song, i) in together.hotSongs"
@@ -230,6 +272,11 @@ onMounted(() => void loadChart())
   flex: none;
   font-size: 11px;
   color: #a1a1aa;
+}
+.rh-count {
+  flex: none;
+  font-size: 10.5px;
+  color: rgba(236, 234, 229, 0.42);
 }
 .rh-add {
   flex: none;
