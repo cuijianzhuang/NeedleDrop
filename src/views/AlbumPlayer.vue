@@ -1837,11 +1837,15 @@ onUnmounted(() => {
 .volume-icon {
   display: flex;
   align-items: center;
+  justify-content: center;
   background: none;
   border: none;
   color: #e8e2d4;
   cursor: pointer;
   padding: 2px;
+  /* 21px was a fiddly target; 28px keeps the glyph, grows the hit area. */
+  min-width: 28px;
+  min-height: 28px;
 }
 .volume-icon:hover { color: #fff; }
 /* Mixer-style linear fader: a rectangular metal slider with a

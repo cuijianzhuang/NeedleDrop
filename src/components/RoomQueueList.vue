@@ -735,6 +735,9 @@ watch(
   align-items: center;
   justify-content: center;
   line-height: 1;
+  /* Row actions sit side by side; 26px keeps touch targets apart. */
+  min-width: 26px;
+  min-height: 26px;
 }
 @media (hover: none) {
   .rq-actions {
