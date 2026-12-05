@@ -110,6 +110,7 @@ export const useTogetherStore = defineStore('together', () => {
   const pureMode = ref(localStorage.getItem('needledrop:pure-mode') === '1')
   // Which room modal is open on the room page (batch 3).
   const roomModal = ref<null | 'members' | 'settings' | 'share'>(null)
+  const immersive = ref(false)
   // Which body the room page's middle column shows (batch 2).
   const queueView = ref<'queue' | 'search' | 'history' | 'favorites'>('queue')
   // Last time the server rejected a chat send (rate limit); the chat
@@ -532,6 +533,7 @@ export const useTogetherStore = defineStore('together', () => {
     chatLog.value = []
     pendingRequest.value = null
     roomModal.value = null
+    immersive.value = false
     appliedItemId.value = null
     appliedQueueSig.value = ''
     if (audioRef.value) audioRef.value.playbackRate = 1
@@ -706,6 +708,7 @@ export const useTogetherStore = defineStore('together', () => {
     chatLog,
     pendingRequest,
     roomModal,
+    immersive,
     queueView,
     chatRejectedAt,
     lastJoinPassword,

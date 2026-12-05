@@ -131,6 +131,7 @@ function toggleMute(): void {
             @input="onVolume"
           />
         </div>
+        <button class="rbp-btn" title="沉浸模式" @click="together.immersive = true">⛶</button>
         <span class="rbp-queue-count">队列 {{ together.queue.length }} 首</span>
       </div>
     </div>
