@@ -54,6 +54,25 @@ const songResults = ref<PickSong[]>([])
 const collectionResults = ref<PickCollection[]>([])
 const expanded = ref<{ title: string; songs: PickSong[] } | null>(null)
 const addedRefs = ref<Set<string>>(new Set())
+
+// In-queue filter: rows hide with v-show so playback indices and
+// row actions keep referring to the real queue positions.
+const filterOpen = ref(false)
+const queueFilter = ref('')
+function toggleFilter(): void {
+  filterOpen.value = !filterOpen.value
+  if (!filterOpen.value) queueFilter.value = ''
+}
+function queueMatches(item: { title: string; artist: string }): boolean {
+  const q = queueFilter.value.trim().toLowerCase()
+  if (!q) return true
+  return item.title.toLowerCase().includes(q) || (item.artist || '').toLowerCase().includes(q)
+}
+const queueFilterEmpty = computed(
+  () =>
+    !!queueFilter.value.trim() &&
+    !together.queue.some((item) => queueMatches(item)),
+)
 const history = ref<RecentPlay[]>([])
 
 const metingReady = computed(() => !!siteStore.config.metingApiUrl)
@@ -390,10 +409,20 @@ watch(
       <header class="rp-head">
         <span class="rp-title">播放队列</span>
         <span class="rp-count">{{ together.queue.length }} 首</span>
+        <span class="rp-spacer"></span>
+        <input
+          v-if="filterOpen"
+          v-model="queueFilter"
+          class="rq-filter-input"
+          placeholder="筛选歌名/歌手…"
+        />
+        <button class="rq-filter-btn" title="筛选队列" @click="toggleFilter">🔍</button>
       </header>
+      <p v-if="queueFilterEmpty" class="rp-empty">队列里没有匹配「{{ queueFilter }}」的歌</p>
       <ul class="rq-list">
         <li
           v-for="(item, i) in together.queue"
+          v-show="queueMatches(item)"
           :key="item.id"
           class="rq-row"
           :data-qid="item.id"
@@ -435,7 +464,8 @@ watch(
 
 <style scoped>
 .room-panel {
-  background: #18181d;
+  background: rgba(24, 24, 29, 0.86);
+  backdrop-filter: blur(14px);
   border: 1px solid #2b2b33;
   border-radius: 16px;
   display: flex;
@@ -444,6 +474,33 @@ watch(
   overflow: hidden;
   text-align: left;
 }
+.rp-spacer { flex: 1; }
+.rq-filter-btn {
+  background: none;
+  border: none;
+  font-size: 13px;
+  cursor: pointer;
+  opacity: 0.75;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  min-width: 26px;
+  min-height: 26px;
+  border-radius: 8px;
+}
+.rq-filter-btn:hover { opacity: 1; background: rgba(255, 255, 255, 0.06); }
+.rq-filter-input {
+  width: 130px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  color: #eceae5;
+  font-size: 12px;
+  padding: 5px 9px;
+  outline: none;
+}
+.rq-filter-input:focus { border-color: rgba(229, 72, 77, 0.55); }
 .rq-zone {
   flex: none;
   padding: 12px 14px 10px;
