@@ -2,7 +2,9 @@
   <div class="app-container relative" :class="{ 'public-ui': !isAdmin }">
     <!-- Fixed title area -->
     <div v-if="!isAdmin && !isRoomPage" class="title-container fixed z-10 top-0 left-0 right-0">
-      <h1>{{ siteStore.title }}</h1>
+      <router-link to="/" class="title-link" title="回到首页">
+        <h1>{{ siteStore.title }}</h1>
+      </router-link>
     </div>
 
     <TransitionOverlay />
@@ -61,7 +63,11 @@
       <nav class="footer-nav">
         <router-link to="/about" class="footer-link">about</router-link>
         <router-link v-if="siteStore.config.neteaseEnabled" to="/netease" class="footer-link">音乐搜索</router-link>
-        <router-link v-if="siteStore.config.togetherEnabled" to="/together" class="footer-link">一起听</router-link>
+        <router-link
+          v-if="siteStore.config.togetherEnabled"
+          :to="togetherStore.active && togetherStore.code ? `/together/${togetherStore.code}` : '/together'"
+          class="footer-link"
+        >一起听</router-link>
         <router-link to="/admin" class="footer-link">管理</router-link>
       </nav>
     </div>
@@ -252,7 +258,14 @@ body {
 /* ===== Desktop Styles ===== */
 
 /* Title styles */
-body.ipod-mode .title-container {
+.title-link {
+  pointer-events: auto;
+  display: inline-block;
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+.title-container {
   display: none;
 }
 .title-container {

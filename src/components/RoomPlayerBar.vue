@@ -102,13 +102,17 @@ function toggleMute(): void {
         <div class="rbp-meta">
           <p class="rbp-title">{{ player.currentSong?.title || '还没有在播的歌' }}</p>
           <p class="rbp-sub">
-            <template v-if="lyricLine">{{ lyricLine }}</template>
-            <template v-else>{{ together.currentItem?.artist || player.currentAlbum?.artist || '在队列里点一首开始' }}</template>
+            <template v-if="together.currentItem">{{ together.currentItem.artist }}<template v-if="together.currentItem.requestedBy?.name"> · {{ together.currentItem.requestedBy.name }} 点的</template></template>
+            <template v-else>{{ player.currentAlbum?.artist || '在队列里点一首开始' }}</template>
           </p>
         </div>
       </div>
 
       <div class="rbp-center">
+        <p v-if="lyricLine" class="rbp-lyric">{{ lyricLine }}</p>
+      </div>
+
+      <div class="rbp-right">
         <span class="rbp-time">{{ fmt(player.currentTime) }}</span>
         <button class="rbp-btn" title="上一首" @click="together.intentPrev()">⏮</button>
         <button class="rbp-btn play" :title="player.isPlaying ? '暂停' : '播放'" @click="together.intentTogglePlay()">
@@ -116,9 +120,6 @@ function toggleMute(): void {
         </button>
         <button class="rbp-btn" title="下一首" @click="together.intentSkip()">⏭</button>
         <span class="rbp-time">{{ fmt(duration) }}</span>
-      </div>
-
-      <div class="rbp-right">
         <button class="rbp-mode" @click="cycleMode">{{ modeLabel }}</button>
         <div class="rbp-volume">
           <button class="rbp-vol-icon" @click="toggleMute">{{ player.volume === 0 ? '🔇' : '🔊' }}</button>
@@ -240,10 +241,22 @@ function toggleMute(): void {
   text-overflow: ellipsis;
 }
 .rbp-center {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
-  gap: 10px;
-  flex: none;
+  justify-content: center;
+  padding: 0 18px;
+}
+.rbp-lyric {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: #f2f0eb;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: center;
 }
 .rbp-time {
   font-size: 11px;

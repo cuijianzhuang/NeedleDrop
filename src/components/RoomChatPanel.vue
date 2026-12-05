@@ -12,6 +12,18 @@ const listRef = ref<HTMLElement | null>(null)
 
 const EMOJIS = ['❤️', '😂', '🎵', '👏', '🔥', '😭', '👍', '🌹', '🍻', '😴', '💃', '🎧']
 
+function fmtChatTime(at: number): string {
+  const d = new Date(at)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const now = new Date()
+  const sameDay =
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate()
+  const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`
+  return sameDay ? hm : `${d.getMonth() + 1}/${d.getDate()} ${hm}`
+}
+
 const lastSent = ref<{ text: string; at: number } | null>(null)
 
 function sendChat(): void {
@@ -82,7 +94,7 @@ watch(
           <span class="rc-card-go">定位 →</span>
         </button>
         <div v-else class="rc-msg" :class="{ self: m.guestId === together.selfId }">
-          <span class="rc-name">{{ m.guestId === together.selfId ? '我' : m.name }}</span>
+          <span class="rc-name">{{ m.guestId === together.selfId ? '我' : m.name }}<span class="rc-time">{{ fmtChatTime(m.at) }}</span></span>
           <span class="rc-text">{{ m.text }}</span>
         </div>
       </template>
@@ -106,7 +118,8 @@ watch(
 
 <style scoped>
 .room-panel {
-  background: #18181d;
+  background: rgba(24, 24, 29, 0.86);
+  backdrop-filter: blur(14px);
   border: 1px solid #2b2b33;
   border-radius: 16px;
   display: flex;
@@ -215,6 +228,12 @@ watch(
   font-size: 11px;
   color: #a1a1aa;
   padding: 0 2px;
+}
+.rc-time {
+  margin-left: 7px;
+  font-size: 10.5px;
+  font-weight: 400;
+  color: rgba(236, 234, 229, 0.38);
 }
 .rc-text {
   background: #202026;

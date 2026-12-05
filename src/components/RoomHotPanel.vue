@@ -107,7 +107,8 @@ onMounted(() => void loadChart())
 
 <style scoped>
 .room-panel {
-  background: #18181d;
+  background: rgba(24, 24, 29, 0.86);
+  backdrop-filter: blur(14px);
   border: 1px solid #2b2b33;
   border-radius: 16px;
   display: flex;

@@ -961,6 +961,7 @@ onMounted(() => {
           <button :class="{ active: tab === 'publish' }" @click="tab = 'publish'">发布与版本</button>
           <button :class="{ active: tab === 'audit' }" @click="tab = 'audit'; loadAudit()">审计日志</button>
         </nav>
+        <router-link to="/" class="ghost nav-front">查看前台</router-link>
         <button class="ghost nav-logout" @click="doLogout">退出登录</button>
       </aside>
       <div class="admin-main">
@@ -1605,7 +1606,8 @@ button.block { width: 100%; }
 }
 .nav-list button:hover { background: rgba(255, 255, 255, 0.05); color: #ece7df; }
 .nav-list button.active { background: rgba(229, 45, 39, 0.13); color: #fff; font-weight: 600; box-shadow: inset 2px 0 0 #e52d27; }
-.nav-logout { margin-top: auto; align-self: flex-start; }
+.nav-front { margin-top: auto; align-self: flex-start; text-decoration: none; }
+.nav-logout { align-self: flex-start; }
 .admin-main { min-width: 0; overflow-y: auto; padding: 0 26px 34px; display: flex; flex-direction: column; }
 .admin-topbar {
   position: sticky; top: 0; z-index: 6;
@@ -1650,7 +1652,8 @@ button.block { width: 100%; }
   .admin-nav { flex-direction: row; flex-wrap: wrap; align-items: center; padding: 12px 14px; gap: 10px; border-right: none; border-bottom: 1px solid rgba(255, 255, 255, 0.07); min-width: 0; }
   .nav-list { flex-direction: row; overflow-x: auto; order: 3; width: 100%; min-width: 0; padding-bottom: 2px; }
   .nav-list button { white-space: nowrap; height: 36px; display: inline-flex; align-items: center; }
-  .nav-logout { margin: 0 0 0 auto; }
+  .nav-front { margin: 0 0 0 auto; }
+  .nav-logout { margin: 0; }
   .admin-main { overflow: visible; padding: 0 14px 26px; min-width: 0; }
   .library-tab { height: auto; flex: none; }
   .admin-library { grid-template-columns: 1fr; }

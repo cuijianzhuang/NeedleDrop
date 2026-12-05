@@ -423,7 +423,11 @@ export const useTogetherStore = defineStore('together', () => {
         break
       case 'error': {
         const errCode = String(frame.code ?? '')
-        if (errCode === 'bad_password') {
+        if (errCode === 'room_gone') {
+          joinError.value = 'room_gone'
+          status.value = 'error'
+          socket?.close()
+        } else if (errCode === 'bad_password') {
           joinError.value = 'bad_password'
           status.value = 'error'
           socket?.close()

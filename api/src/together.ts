@@ -226,7 +226,10 @@ export class TogetherRoom {
       if (request.headers.get('Upgrade') !== 'websocket') {
         return new Response('expected websocket', { status: 426 })
       }
-      if (!this.core) return new Response('no such room', { status: 404 })
+      // No 404 here even when the room does not exist: a rejected
+      // upgrade is indistinguishable from a network failure to the
+      // client, which would retry forever. Accept the socket and
+      // let handleJoin answer with a definitive room_gone error.
       const pair = new WebSocketPair()
       const client = pair[0]
       const server = pair[1]
@@ -263,11 +266,16 @@ export class TogetherRoom {
   }
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
-    if (!this.core) return
     let msg: { type?: string; [k: string]: unknown }
     try {
       msg = JSON.parse(typeof raw === 'string' ? raw : new TextDecoder().decode(raw))
     } catch {
+      return
+    }
+    if (!this.core) {
+      // Only a join gets an answer (room_gone, from handleJoin);
+      // anything else to a nonexistent room is dropped.
+      if (msg.type === 'join') await this.handleJoin(ws, msg, Date.now())
       return
     }
     const now = Date.now()
@@ -449,7 +457,16 @@ export class TogetherRoom {
     now: number,
   ): Promise<void> {
     const core = this.core
-    if (!core) return
+    if (!core) {
+      // No core = the room was never created (or already destroyed).
+      // Say so and hang up — a silent return left the client on the
+      // connecting screen forever.
+      try {
+        ws.send(JSON.stringify({ type: 'error', code: 'room_gone' }))
+        ws.close(1000, 'room gone')
+      } catch { /* socket already dead */ }
+      return
+    }
     const guestId = String(msg.guestId ?? '').slice(0, 64)
     const name = String(msg.name ?? '访客')
     if (!guestId) {

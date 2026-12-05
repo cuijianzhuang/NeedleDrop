@@ -16,10 +16,19 @@ import RoomChatPanel from '../components/RoomChatPanel.vue'
 import RoomPlayerBar from '../components/RoomPlayerBar.vue'
 import RoomModals from '../components/RoomModals.vue'
 import { useTogetherStore } from '../store/togetherStore'
+import { usePlayerStore } from '../store/playerStore'
+import { computed } from 'vue'
 
 const route = useRoute()
 const router = useRouter()
 const together = useTogetherStore()
+const player = usePlayerStore()
+
+// Ambient backdrop: the current cover, blurred past recognition —
+// the room sits on the song's colours instead of flat black.
+const ambientCover = computed(
+  () => together.currentItem?.cover || player.currentCoverSrc || '',
+)
 
 // Pure mode hides the chat column; the dock brings it back as a
 // right-side drawer (OPENMUSIC-REPLICA §3.8).
@@ -70,7 +79,7 @@ watch(
 watch(
   () => together.joinError,
   (err) => {
-    if (err === 'bad_password' || err === 'room_full' || err === 'name_taken') {
+    if (err === 'bad_password' || err === 'room_full' || err === 'name_taken' || err === 'room_gone') {
       const code = String(route.params.code ?? '').toUpperCase()
       // Discard the stored password only when the failed attempt
       // actually presented it — an attempt that sent no password (or
@@ -91,6 +100,10 @@ watch(
 
 <template>
   <div class="room-page">
+    <div
+      class="room-ambient"
+      :style="ambientCover ? { backgroundImage: `url(\x22${ambientCover}\x22)` } : undefined"
+    ></div>
     <RoomConnecting v-if="together.status !== 'joined'" />
     <template v-else>
       <RoomHeader />
@@ -123,6 +136,22 @@ watch(
   background: #09090b;
   color: #eceae5;
   z-index: 500;
+}
+.room-ambient {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center;
+  filter: blur(70px) brightness(0.4) saturate(0.65);
+  transform: scale(1.25);
+  opacity: 0.55;
+  pointer-events: none;
+  transition: background-image 0.6s ease;
+}
+.room-page > .room-header,
+.room-page > .room-grid {
+  position: relative;
+  z-index: 1;
 }
 .room-grid {
   flex: 1;
