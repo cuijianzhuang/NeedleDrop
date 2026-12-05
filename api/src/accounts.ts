@@ -225,6 +225,55 @@ async function uniquifyDisplayName(db: D1Database, base: string): Promise<string
   }
 }
 
+export interface FavoriteSong {
+  ref: string
+  title: string
+  artist: string
+  cover: string
+  createdAt: number
+}
+
+export async function listFavorites(db: D1Database, userId: string): Promise<FavoriteSong[]> {
+  await ensureAccountTables(db)
+  const rows = await db
+    .prepare(
+      `SELECT ref, title, artist, cover, created_at FROM favorites
+        WHERE user_id = ? ORDER BY created_at DESC LIMIT 500`,
+    )
+    .bind(userId)
+    .all<{ ref: string; title: string; artist: string; cover: string; created_at: number }>()
+  return (rows.results ?? []).map((r) => ({
+    ref: r.ref,
+    title: r.title,
+    artist: r.artist,
+    cover: r.cover,
+    createdAt: r.created_at,
+  }))
+}
+
+export async function addFavorite(
+  db: D1Database,
+  userId: string,
+  song: { ref: string; title: string; artist: string; cover: string },
+  now: number,
+): Promise<void> {
+  await ensureAccountTables(db)
+  await db
+    .prepare(
+      `INSERT INTO favorites (user_id, ref, title, artist, cover, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(user_id, ref) DO UPDATE SET
+         title = excluded.title, artist = excluded.artist, cover = excluded.cover`,
+    )
+    .bind(userId, song.ref, song.title, song.artist, song.cover, now)
+    .run()
+}
+
+export async function removeFavorite(db: D1Database, userId: string, ref: string): Promise<void> {
+  await ensureAccountTables(db)
+  await db.prepare(`DELETE FROM favorites WHERE user_id = ? AND ref = ?`).bind(userId, ref).run()
+}
+
 export async function getUser(db: D1Database, id: string): Promise<AccountUser | null> {
   const row = await db
     .prepare('SELECT id, display_name, created_at FROM users WHERE id = ?')

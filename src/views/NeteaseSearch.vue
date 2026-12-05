@@ -23,12 +23,14 @@ import {
 } from '../services/sourceService'
 import { useLibraryStore } from '../store/libraryStore'
 import { usePlayerStore } from '../store/playerStore'
+import { useUserStore } from '../store/userStore'
 
 type Tab = 'songs' | 'albums' | 'playlists'
 
 const router = useRouter()
 const libraryStore = useLibraryStore()
 const playerStore = usePlayerStore()
+const userStore = useUserStore()
 
 const keywords = ref('')
 const tab = ref<Tab>('songs')
@@ -95,6 +97,20 @@ function switchSource(next: 'netease' | SourceServer) {
   if (next !== 'netease' && tab.value === 'albums') tab.value = 'songs'
   searched.value = false
   if (keywords.value.trim()) void search()
+}
+
+function searchSongRef(song: { id: string | number }): string {
+  return source.value === 'netease' ? `netease:${song.id}` : `${source.value}:${song.id}`
+}
+
+async function onSearchFav(song: { id: string | number; name: string; artists: string; cover: string }): Promise<void> {
+  const ok = await userStore.toggleFavorite({
+    ref: searchSongRef(song),
+    title: song.name,
+    artist: song.artists,
+    cover: song.cover,
+  })
+  if (!ok) userStore.openLogin()
 }
 
 function playSong(index: number) {
@@ -249,6 +265,12 @@ function formatDuration(seconds: number): string {
             <span class="ne-song-meta">{{ song.artists }}<span v-if="song.album"> · {{ song.album }}</span></span>
           </span>
           <span class="ne-song-dur">{{ formatDuration(song.duration) }}</span>
+          <span
+            class="ne-fav"
+            :class="{ on: userStore.isFavorite(searchSongRef(song)) }"
+            :title="userStore.isFavorite(searchSongRef(song)) ? '取消收藏' : '收藏'"
+            @click.stop="onSearchFav(song)"
+          >{{ userStore.isFavorite(searchSongRef(song)) ? '♥' : '♡' }}</span>
           <span class="ne-play">▶</span>
         </button>
       </li>
@@ -466,6 +488,15 @@ function formatDuration(seconds: number): string {
 .ne-song-name { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ne-song-meta { color: #8b8b95; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ne-song-dur { color: #76767f; font-size: 13px; }
+.ne-fav {
+  flex: none;
+  font-size: 15px;
+  color: rgba(236, 234, 229, 0.55);
+  padding: 4px 6px;
+  cursor: pointer;
+}
+.ne-fav:hover { color: #fff; }
+.ne-fav.on { color: #e5484d; }
 .ne-play { color: #e52d27; font-size: 13px; }
 .ne-grid { max-width: 1060px; margin: 0 auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px; }
 .ne-card { background: transparent; border: none; color: inherit; text-align: left; cursor: pointer; padding: 0; display: flex; flex-direction: column; gap: 6px; }

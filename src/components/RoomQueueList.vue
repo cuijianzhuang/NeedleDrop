@@ -6,6 +6,7 @@
 // reference. All adds go through the room's addSongs.
 import { computed, nextTick, ref, watch } from 'vue'
 import { useTogetherStore, type RoomQueueItem } from '../store/togetherStore'
+import { useUserStore } from '../store/userStore'
 import { useLibraryStore } from '../store/libraryStore'
 import { useSiteStore } from '../store/siteStore'
 import { loadRecentPlays, roomSourceBadge, type RecentPlay } from '../services/togetherService'
@@ -23,6 +24,7 @@ import {
 } from '../services/sourceService'
 
 const together = useTogetherStore()
+const userStore = useUserStore()
 const libraryStore = useLibraryStore()
 const siteStore = useSiteStore()
 
@@ -241,6 +243,16 @@ function setType(next: 'songs' | 'playlists'): void {
   if (together.queueView === 'search' && query.value.trim()) void runSearch()
 }
 
+function openFavorites(): void {
+  together.queueView = 'favorites'
+  void userStore.fetchFavorites()
+}
+
+async function onFavorite(item: { ref: string; title: string; artist: string; cover: string }): Promise<void> {
+  const ok = await userStore.toggleFavorite(item)
+  if (!ok) userStore.openLogin()
+}
+
 function openHistory(): void {
   history.value = loadRecentPlays()
   together.queueView = 'history'
@@ -317,6 +329,7 @@ watch(
       <div class="rq-chips">
         <button @click="openHistory">播放历史</button>
         <button @click="flashHot">热榜歌单</button>
+        <button @click="openFavorites">我的收藏</button>
         <button @click="importHint">导入歌单</button>
       </div>
     </div>
@@ -404,6 +417,34 @@ watch(
       <p v-if="!history.length" class="rp-empty">还没有播放历史，在房间里点过的歌会记在这里</p>
     </template>
 
+    <!-- my favorites (account batch 4) -->
+    <template v-else-if="together.queueView === 'favorites'">
+      <header class="rp-head">
+        <span class="rp-title">我的收藏</span>
+        <span class="rp-count">{{ userStore.favorites.length }} 首</span>
+      </header>
+      <template v-if="!userStore.user">
+        <p class="rp-empty">登录后收藏会跟着账号走，在任何设备都能点</p>
+        <p class="rp-empty"><button class="rq-login-link" @click="userStore.openLogin()">去登录</button></p>
+      </template>
+      <ul v-else class="rq-list">
+        <li v-for="song in userStore.favorites" :key="song.ref" class="rq-row static">
+          <img v-if="song.cover" :src="song.cover" alt="" class="rq-cover" />
+          <span v-else class="rq-cover rq-cover-empty">♪</span>
+          <span class="rq-song">
+            <span class="rq-song-title">{{ song.title }}</span>
+            <span class="rq-song-meta">{{ song.artist || '未知歌手' }}</span>
+          </span>
+          <button
+            class="rq-add-btn"
+            :disabled="addedRefs.has(song.ref)"
+            @click="addPick(song)"
+          >{{ addedRefs.has(song.ref) ? '已点' : '点歌' }}</button>
+        </li>
+      </ul>
+      <p v-if="userStore.user && !userStore.favorites.length" class="rp-empty">还没有收藏，在队列或播放页点 ♡ 就会存到这里</p>
+    </template>
+
     <!-- the queue itself -->
     <template v-else>
       <header class="rp-head">
@@ -448,6 +489,18 @@ watch(
           <span v-if="roomSourceBadge(item.ref)" class="rq-badge">{{ roomSourceBadge(item.ref) }}</span>
           <span class="rq-dur">{{ fmt(item.durationSec) }}</span>
           <span class="rq-actions" @click.stop>
+            <button
+              class="rq-fav"
+              :class="{ on: userStore.isFavorite(item.ref) }"
+              :title="userStore.isFavorite(item.ref) ? '取消收藏' : '收藏'"
+              @click="onFavorite(item)"
+            >{{ userStore.isFavorite(item.ref) ? '♥' : '♡' }}</button>
+            <button
+              class="rq-like"
+              :class="{ on: item.likes.includes(together.selfId) }"
+              title="点赞"
+              @click="together.likeSong(item.id)"
+            >👍<span v-if="item.likes.length" class="rq-like-n">{{ item.likes.length }}</span></button>
             <button
               v-if="together.isOwner && item.id !== together.playback?.itemId"
               title="置顶为下一首"
@@ -770,6 +823,20 @@ watch(
   border-color: rgba(255, 255, 255, 0.1);
   color: #a1a1aa;
   cursor: default;
+}
+.rq-fav { color: rgba(236, 234, 229, 0.75); font-size: 14px !important; }
+.rq-fav.on { color: #e5484d !important; opacity: 1 !important; }
+.rq-like { color: rgba(236, 234, 229, 0.75); }
+.rq-like.on { opacity: 1 !important; background: rgba(229, 72, 77, 0.16); border-radius: 8px; }
+.rq-like-n { font-size: 10.5px; margin-left: 2px; }
+.rq-login-link {
+  background: none;
+  border: 1px solid rgba(229, 72, 77, 0.55);
+  color: #ff8a8d;
+  border-radius: 999px;
+  padding: 5px 16px;
+  font-size: 12.5px;
+  cursor: pointer;
 }
 .rq-actions {
   flex: none;

@@ -11,6 +11,14 @@ export interface AccountUserInfo {
   providers: string[]
 }
 
+export interface FavoriteSong {
+  ref: string
+  title: string
+  artist: string
+  cover: string
+  createdAt: number
+}
+
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     ...init,
@@ -26,6 +34,25 @@ export const useUserStore = defineStore('user', () => {
   const loaded = ref(false)
   const loginOpen = ref(false)
 
+  const favorites = ref<FavoriteSong[]>([])
+  const favoritesLoaded = ref(false)
+
+  async function fetchFavorites(): Promise<void> {
+    if (!user.value) {
+      favorites.value = []
+      favoritesLoaded.value = true
+      return
+    }
+    try {
+      const data = await call<{ favorites: FavoriteSong[] }>('/api/auth/favorites')
+      favorites.value = data.favorites
+    } catch {
+      // Keep whatever we had; hearts just render from local state.
+    } finally {
+      favoritesLoaded.value = true
+    }
+  }
+
   async function fetchMe(): Promise<void> {
     try {
       const data = await call<{ user: AccountUserInfo | null }>('/api/auth/me')
@@ -35,11 +62,59 @@ export const useUserStore = defineStore('user', () => {
     } finally {
       loaded.value = true
     }
+    if (user.value) void fetchFavorites()
+    else favorites.value = []
   }
 
   function setUser(next: AccountUserInfo | null): void {
     user.value = next
     loaded.value = true
+    if (next) void fetchFavorites()
+    else favorites.value = []
+  }
+
+  function isFavorite(ref: string): boolean {
+    return favorites.value.some((f) => f.ref === ref)
+  }
+
+  /** Toggle a song's favorite. Returns false when logged out (the
+   *  caller should open the login dialog instead). */
+  async function toggleFavorite(song: {
+    ref: string
+    title: string
+    artist?: string
+    cover?: string
+  }): Promise<boolean> {
+    if (!user.value) return false
+    const was = isFavorite(song.ref)
+    // Optimistic: flip locally first, reconcile with the server list.
+    favorites.value = was
+      ? favorites.value.filter((f) => f.ref !== song.ref)
+      : [
+          {
+            ref: song.ref,
+            title: song.title,
+            artist: song.artist ?? '',
+            cover: song.cover ?? '',
+            createdAt: Date.now(),
+          },
+          ...favorites.value,
+        ]
+    try {
+      const data = was
+        ? await call<{ favorites: FavoriteSong[] }>(
+            `/api/auth/favorites?ref=${encodeURIComponent(song.ref)}`,
+            { method: 'DELETE' },
+          )
+        : await call<{ favorites: FavoriteSong[] }>('/api/auth/favorites', {
+            method: 'POST',
+            body: JSON.stringify(song),
+          })
+      favorites.value = data.favorites
+    } catch {
+      void fetchFavorites()
+    }
+    return true
   }
 
   function openLogin(): void {
@@ -53,6 +128,7 @@ export const useUserStore = defineStore('user', () => {
   async function logout(): Promise<void> {
     await call('/api/auth/logout', { method: 'POST' }).catch(() => undefined)
     user.value = null
+    favorites.value = []
   }
 
   async function rename(displayName: string): Promise<void> {
@@ -63,5 +139,20 @@ export const useUserStore = defineStore('user', () => {
     user.value = data.user
   }
 
-  return { user, loaded, loginOpen, fetchMe, setUser, openLogin, closeLogin, logout, rename }
+  return {
+    user,
+    loaded,
+    loginOpen,
+    favorites,
+    favoritesLoaded,
+    fetchMe,
+    fetchFavorites,
+    setUser,
+    openLogin,
+    closeLogin,
+    logout,
+    rename,
+    isFavorite,
+    toggleFavorite,
+  }
 })

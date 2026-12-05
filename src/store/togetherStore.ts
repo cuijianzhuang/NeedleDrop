@@ -111,7 +111,7 @@ export const useTogetherStore = defineStore('together', () => {
   // Which room modal is open on the room page (batch 3).
   const roomModal = ref<null | 'members' | 'settings' | 'share'>(null)
   // Which body the room page's middle column shows (batch 2).
-  const queueView = ref<'queue' | 'search' | 'history'>('queue')
+  const queueView = ref<'queue' | 'search' | 'history' | 'favorites'>('queue')
   // Last time the server rejected a chat send (rate limit); the chat
   // panel watches it to hand the user their draft back.
   const chatRejectedAt = ref(0)

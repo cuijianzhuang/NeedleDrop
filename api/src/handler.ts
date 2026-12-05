@@ -15,7 +15,10 @@ import {
   getMailConfig,
   getUser,
   isValidEmail,
+  addFavorite,
+  listFavorites,
   listIdentities,
+  removeFavorite,
   mintUserSession,
   normalizeEmail,
   renameUser,
@@ -1595,6 +1598,42 @@ async function handleAuth(request: Request, env: Env, path: string): Promise<Res
     const result = await renameUser(env.DB, user.id, String(body?.displayName ?? ''))
     if (!result.ok) return json(request, { error: result.error }, 400)
     return json(request, { user: await userPayload(env, result.user) })
+  }
+  if (path === '/api/auth/favorites' && request.method === 'GET') {
+    const user = await currentUser(request, env)
+    if (!user) return json(request, { error: 'unauthorized' }, 401)
+    return json(request, { favorites: await listFavorites(env.DB, user.id) })
+  }
+  if (path === '/api/auth/favorites' && request.method === 'POST') {
+    const user = await currentUser(request, env)
+    if (!user) return json(request, { error: 'unauthorized' }, 401)
+    const body = (await request.json().catch(() => null)) as {
+      ref?: string
+      title?: string
+      artist?: string
+      cover?: string
+    } | null
+    const ref = String(body?.ref ?? '').slice(0, 200)
+    if (!ref) return json(request, { error: 'missing ref' }, 400)
+    await addFavorite(
+      env.DB,
+      user.id,
+      {
+        ref,
+        title: String(body?.title ?? '').slice(0, 120),
+        artist: String(body?.artist ?? '').slice(0, 80),
+        cover: String(body?.cover ?? '').slice(0, 500),
+      },
+      Date.now(),
+    )
+    return json(request, { favorites: await listFavorites(env.DB, user.id) })
+  }
+  if (path === '/api/auth/favorites' && request.method === 'DELETE') {
+    const user = await currentUser(request, env)
+    if (!user) return json(request, { error: 'unauthorized' }, 401)
+    const ref = new URL(request.url).searchParams.get('ref') ?? ''
+    if (ref) await removeFavorite(env.DB, user.id, ref)
+    return json(request, { favorites: await listFavorites(env.DB, user.id) })
   }
   if (path === '/api/auth/logout' && request.method === 'POST') {
     return json(request, { ok: true }, 200, { 'Set-Cookie': userCookieHeader('', 0) })
