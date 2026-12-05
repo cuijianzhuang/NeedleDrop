@@ -21,6 +21,8 @@ export interface QueueItem {
   cover: string
   durationSec: number | null
   requestedBy: { guestId: string; name: string }
+  /** guestIds who liked this queue item (room-local, toggle). */
+  likes: string[]
 }
 
 export interface Member {
@@ -91,6 +93,8 @@ export interface CoreResult {
   ok: boolean
   error?: string
   frames: OutFrame[]
+  /** Songs addSongs actually accepted (for platform-wide tallies). */
+  addedSongs?: Array<{ ref: string; title: string; artist: string; cover: string }>
 }
 
 const CHAT_KEEP = 100
@@ -456,6 +460,7 @@ export class RoomCore {
       .filter((q) => q.requestedBy.guestId === guestId).length
 
     const frames: OutFrame[] = []
+    const addedSongs: Array<{ ref: string; title: string; artist: string; cover: string }> = []
     let added = 0
     for (const song of songs) {
       if (!song.ref || !song.title) continue
@@ -473,10 +478,12 @@ export class RoomCore {
             ? song.durationSec
             : null,
         requestedBy: { guestId, name: member.name },
+        likes: [],
       }
       this.queue.push(item)
       unplayedRefs.add(song.ref)
       added += 1
+      addedSongs.push({ ref: item.ref, title: item.title, artist: item.artist, cover: item.cover })
       const hot = this.hotCounts.get(song.ref)
       if (hot) hot.count += 1
       else {
@@ -508,7 +515,18 @@ export class RoomCore {
       if (first) this.startItem(first, now, true)
     }
     frames.push(this.stateFrame(now))
-    return ok(frames)
+    return { ok: true, frames, addedSongs }
+  }
+
+  /** Toggle the caller's like on a queue item. */
+  toggleLike(guestId: string, itemId: string, now: number): CoreResult {
+    if (!this.members.has(guestId)) return err('not_in_room')
+    const item = this.queue.find((q) => q.id === itemId)
+    if (!item) return err('no_such_item')
+    const at = item.likes.indexOf(guestId)
+    if (at === -1) item.likes.push(guestId)
+    else item.likes.splice(at, 1)
+    return ok([this.stateFrame(now)])
   }
 
   private startItem(item: QueueItem, now: number, playing: boolean): void {
@@ -829,6 +847,7 @@ export class RoomCore {
     }
     const core = new RoomCore(data.meta)
     core.members = new Map(data.members.map((m) => [m.guestId, m]))
+    for (const q of data.queue) q.likes ??= []
     core.queue = data.queue
     core.playback = data.playback
     core.chatLog = data.chatLog

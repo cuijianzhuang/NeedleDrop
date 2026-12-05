@@ -131,6 +131,26 @@ export function roomSourceBadge(ref: string): string {
   return ''
 }
 
+export interface PlatformHotSong {
+  ref: string
+  title: string
+  artist: string
+  cover: string
+  count: number
+}
+
+/** Platform-wide hot chart (every room's adds, tallied server-side). */
+export async function fetchPlatformHot(): Promise<PlatformHotSong[]> {
+  try {
+    const res = await fetch('/api/together/hot')
+    if (!res.ok) return []
+    const data = (await res.json()) as { songs?: PlatformHotSong[] }
+    return data.songs ?? []
+  } catch {
+    return []
+  }
+}
+
 export interface RoomInfo {
   exists: boolean
   code: string

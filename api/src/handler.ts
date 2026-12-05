@@ -1635,6 +1635,29 @@ async function handleTogether(request: Request, env: Env, path: string): Promise
     return json(request, { code: created.code })
   }
 
+  if (path === '/api/together/hot' && request.method === 'GET') {
+    if (!(await togetherEnabled(env))) return json(request, { error: 'disabled' }, 403)
+    try {
+      await env.DB.prepare(
+        `CREATE TABLE IF NOT EXISTS together_hot_global (
+           ref TEXT PRIMARY KEY,
+           title TEXT NOT NULL DEFAULT '',
+           artist TEXT NOT NULL DEFAULT '',
+           cover TEXT NOT NULL DEFAULT '',
+           count INTEGER NOT NULL DEFAULT 0,
+           last_at INTEGER NOT NULL DEFAULT 0
+         )`,
+      ).run()
+      const rows = await env.DB.prepare(
+        `SELECT ref, title, artist, cover, count FROM together_hot_global
+          ORDER BY count DESC, last_at DESC LIMIT 30`,
+      ).all<{ ref: string; title: string; artist: string; cover: string; count: number }>()
+      return json(request, { songs: rows.results ?? [] })
+    } catch {
+      return json(request, { songs: [] })
+    }
+  }
+
   const roomMatch = path.match(/^\/api\/together\/rooms\/([A-Z0-9]+)(\/ws)?$/)
   if (roomMatch) {
     const code = roomMatch[1]

@@ -55,6 +55,15 @@ CREATE INDEX IF NOT EXISTS idx_login_attempts_ts ON login_attempts(ts);
 
 -- Listen Together room registry (coarse index for the admin list;
 -- the live room state lives in each room's Durable Object).
+CREATE TABLE IF NOT EXISTS together_hot_global (
+  ref TEXT PRIMARY KEY,
+  title TEXT NOT NULL DEFAULT '',
+  artist TEXT NOT NULL DEFAULT '',
+  cover TEXT NOT NULL DEFAULT '',
+  count INTEGER NOT NULL DEFAULT 0,
+  last_at INTEGER NOT NULL DEFAULT 0
+);
+
 CREATE TABLE IF NOT EXISTS together_rooms (
   code TEXT PRIMARY KEY,
   name TEXT NOT NULL DEFAULT '',

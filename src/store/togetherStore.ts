@@ -33,6 +33,7 @@ export interface RoomQueueItem {
   cover: string
   durationSec: number | null
   requestedBy: { guestId: string; name: string }
+  likes: string[]
 }
 
 export interface RoomMember {
@@ -646,6 +647,10 @@ export const useTogetherStore = defineStore('together', () => {
     sendAction({ type: 'add_songs', songs })
   }
 
+  function likeSong(itemId: string): void {
+    sendAction({ type: 'like_song', itemId })
+  }
+
   function removeSong(itemId: string): void {
     sendAction({ type: 'remove_song', itemId })
   }
@@ -728,6 +733,7 @@ export const useTogetherStore = defineStore('together', () => {
     reportPlayError,
     reportDuration,
     addSongs,
+    likeSong,
     removeSong,
     moveSong,
     sendChat,

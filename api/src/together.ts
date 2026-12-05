@@ -82,6 +82,43 @@ export class TogetherRoom {
     }
   }
 
+  /** Platform-wide hot chart: every accepted song bumps a global
+   *  counter in D1. Best-effort like the registry — a failed write
+   *  must never break the room. */
+  private async tallyGlobal(
+    songs: Array<{ ref: string; title: string; artist: string; cover: string }>,
+  ): Promise<void> {
+    try {
+      await this.env.DB.prepare(
+        `CREATE TABLE IF NOT EXISTS together_hot_global (
+           ref TEXT PRIMARY KEY,
+           title TEXT NOT NULL DEFAULT '',
+           artist TEXT NOT NULL DEFAULT '',
+           cover TEXT NOT NULL DEFAULT '',
+           count INTEGER NOT NULL DEFAULT 0,
+           last_at INTEGER NOT NULL DEFAULT 0
+         )`,
+      ).run()
+      const now = Date.now()
+      await this.env.DB.batch(
+        songs.map((s) =>
+          this.env.DB.prepare(
+            `INSERT INTO together_hot_global (ref, title, artist, cover, count, last_at)
+             VALUES (?, ?, ?, ?, 1, ?)
+             ON CONFLICT(ref) DO UPDATE SET
+               count = count + 1,
+               title = excluded.title,
+               artist = excluded.artist,
+               cover = excluded.cover,
+               last_at = excluded.last_at`,
+          ).bind(s.ref, s.title, s.artist, s.cover, now),
+        ),
+      )
+    } catch {
+      // Best-effort (see syncRegistry).
+    }
+  }
+
   private async markRegistryClosed(): Promise<void> {
     if (!this.core) return
     try {
@@ -313,6 +350,9 @@ export class TogetherRoom {
           now,
         )
         break
+      case 'like_song':
+        result = core.toggleLike(guestId, String(msg.itemId ?? ''), now)
+        break
       case 'remove_song':
         result = core.removeSong(guestId, String(msg.itemId ?? ''), now)
         break
@@ -373,7 +413,10 @@ export class TogetherRoom {
       case 'transfer_ownership': {
         const result = core.transferOwnership(guestId, String(msg.targetId ?? ''), now, this.onlineIds())
         if (!result.ok) this.send(ws, { type: 'error', code: result.error })
-        else this.deliver(result.frames)
+        else {
+          this.deliver(result.frames)
+          if (result.addedSongs?.length) void this.tallyGlobal(result.addedSongs)
+        }
         break
       }
       case 'dissolve_room': {
