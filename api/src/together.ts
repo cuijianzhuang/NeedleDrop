@@ -413,10 +413,7 @@ export class TogetherRoom {
       case 'transfer_ownership': {
         const result = core.transferOwnership(guestId, String(msg.targetId ?? ''), now, this.onlineIds())
         if (!result.ok) this.send(ws, { type: 'error', code: result.error })
-        else {
-          this.deliver(result.frames)
-          if (result.addedSongs?.length) void this.tallyGlobal(result.addedSongs)
-        }
+        else this.deliver(result.frames)
         break
       }
       case 'dissolve_room': {
@@ -483,6 +480,7 @@ export class TogetherRoom {
       return
     }
     this.deliver(result.frames)
+    if (result.addedSongs?.length) void this.tallyGlobal(result.addedSongs)
     await this.persist()
     if (
       msg.type === 'add_songs' ||
