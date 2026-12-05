@@ -37,7 +37,9 @@ const errorText = ref(
         ? '房间满员了'
         : route.query.error === 'dissolved'
           ? '房间已解散'
-          : '',
+          : route.query.error === 'room_gone'
+            ? '没有这个房间，可能已散场或房码不对'
+            : '',
 )
 
 interface RecentCard extends RecentRoom {

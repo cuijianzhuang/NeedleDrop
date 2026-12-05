@@ -634,8 +634,13 @@ function onCenter() {
 function onMenu() {
   poke()
   tick()
-  if (screen.value === 'menu') router.push('/')
-  else screen.value = 'menu'
+  if (screen.value === 'menu') {
+    // Top-level MENU leaves for the browse page — except on a phone
+    // viewport, where the browse instantly forwards back here, so
+    // the press would be a no-op loop. There it simply stays.
+    const mobileForced = window.matchMedia('(max-width: 768px), (max-height: 500px)').matches
+    if (!mobileForced) router.push('/')
+  } else screen.value = 'menu'
 }
 
 function moveSelection(dir: number) {
