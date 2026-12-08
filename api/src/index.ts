@@ -3,10 +3,6 @@
 // /api/* and /media/* to the backend handler. Bindings and secrets are
 // declared in the root wrangler.toml; see api/README.md.
 import { handleRequest, runScheduledSync, type Env as ApiEnv } from './handler'
-import { TogetherRoom } from './together'
-
-export { TogetherRoom }
-
 interface Env extends ApiEnv {
   ASSETS: { fetch(request: Request): Promise<Response> }
 }

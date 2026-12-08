@@ -62,16 +62,6 @@ export interface PublishState {
   lastVersion: { id: number; note: string; created_at: string } | null
 }
 
-export interface TogetherRoomRow {
-  code: string
-  name: string
-  ownerName: string
-  memberCount: number
-  currentTitle: string | null
-  createdAt: number
-  lastActiveAt: number
-}
-
 export interface AuditEntry {
   id: number
   ts: string
@@ -134,33 +124,6 @@ export const adminApi = {
       body: JSON.stringify({ note }),
     }),
   publishState: () => call<PublishState>('/api/admin/publish-state'),
-  togetherRooms: async (): Promise<{ rooms: TogetherRoomRow[] }> => {
-    // The endpoint returns raw registry rows (snake_case); map them.
-    const data = await call<{
-      rooms: Array<{
-        code: string
-        name: string
-        owner_name: string
-        member_count: number
-        current_title: string | null
-        created_at: number
-        last_active_at: number
-      }>
-    }>('/api/admin/together/rooms')
-    return {
-      rooms: data.rooms.map((r) => ({
-        code: r.code,
-        name: r.name,
-        ownerName: r.owner_name,
-        memberCount: r.member_count,
-        currentTitle: r.current_title,
-        createdAt: r.created_at,
-        lastActiveAt: r.last_active_at,
-      })),
-    }
-  },
-  closeTogetherRoom: (code: string) =>
-    call<{ ok: boolean }>(`/api/admin/together/rooms/${encodeURIComponent(code)}/close`, { method: 'POST' }),
   versions: () => call<{ versions: PublishVersion[] }>('/api/admin/versions'),
   rollback: (versionId: number) =>
     call<{ ok: boolean }>('/api/admin/rollback', {
