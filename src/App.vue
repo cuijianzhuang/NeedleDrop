@@ -1,7 +1,7 @@
 <template>
   <div class="app-container relative" :class="{ 'public-ui': !isAdmin }">
     <!-- Fixed title area -->
-    <div v-if="!isAdmin && !isRoomPage" class="title-container fixed z-10 top-0 left-0 right-0">
+    <div v-if="!isAdmin" class="title-container fixed z-10 top-0 left-0 right-0">
       <router-link to="/" class="title-link" title="回到首页">
         <h1>{{ siteStore.title }}</h1>
       </router-link>
@@ -22,7 +22,7 @@
   <!-- Footer area - fixed at the bottom -->
   <LoginDialog v-if="!isAdmin" />
 
-  <div v-if="!isAdmin && !isRoomPage" class="footer public-ui">
+  <div v-if="!isAdmin" class="footer public-ui">
     <div class="flex items-center footer-row">
       <template v-if="siteStore.hasStats">
         <p class="footer-item f-stats footer-stat">
@@ -63,11 +63,6 @@
       <nav class="footer-nav">
         <router-link to="/about" class="footer-link">about</router-link>
         <router-link v-if="siteStore.config.neteaseEnabled" to="/netease" class="footer-link">音乐搜索</router-link>
-        <router-link
-          v-if="siteStore.config.togetherEnabled"
-          :to="togetherStore.active && togetherStore.code ? `/together/${togetherStore.code}` : '/together'"
-          class="footer-link"
-        >一起听</router-link>
         <router-link to="/admin" class="footer-link">管理</router-link>
       </nav>
     </div>
@@ -89,9 +84,7 @@ import { useRoute } from 'vue-router';
 // The admin console brings its own chrome; hide the site title/footer.
 const route = useRoute();
 const isAdmin = computed(() => route.path.startsWith('/admin'));
-const isRoomPage = computed(() => route.name === 'TogetherRoom');
 import { useSiteStore } from './store/siteStore';
-import { useTogetherStore } from './store/togetherStore';
 import { useLibraryStore } from './store/libraryStore';
 import TransitionOverlay from './components/TransitionOverlay.vue';
 import LoginDialog from './components/LoginDialog.vue';
@@ -103,16 +96,6 @@ const setAudioEl = (el: unknown) => { audioRef.value = (el as HTMLAudioElement) 
 const setScratchEl = (el: unknown) => { scratchSoundRef.value = (el as HTMLAudioElement) ?? null; };
 
 const siteStore = useSiteStore();
-const togetherStore = useTogetherStore();
-// Pure mode (listen-together): hide every social/chrome element and
-// leave only the stage. The class lives on <body> so it can reach
-// scoped components (player toggles, panels) without prop drilling.
-watch(
-  () => togetherStore.pureMode,
-  (on) => document.body.classList.toggle('pure-mode', on),
-  { immediate: true },
-)
-
 const libraryStore = useLibraryStore();
 
 // Boot splash (inline in index.html, painted before this bundle

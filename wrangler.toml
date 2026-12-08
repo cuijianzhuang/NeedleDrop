@@ -43,12 +43,12 @@ database_id = "0f9cc450-1dd1-4e41-8064-e1dfc4c999f8"
 binding = "MEDIA"
 bucket_name = "needledrop-data"
 
-# Listen Together: one Durable Object instance per room hosts its
-# WebSocket connections and authoritative playback state.
-[[durable_objects.bindings]]
-name = "TOGETHER_ROOMS"
-class_name = "TogetherRoom"
-
+# Listen Together was removed 2026-12-08 (user's call). The v1
+# migration stays as history; v2 deletes the room class.
 [[migrations]]
 tag = "together-v1"
 new_sqlite_classes = ["TogetherRoom"]
+
+[[migrations]]
+tag = "together-v2"
+deleted_classes = ["TogetherRoom"]

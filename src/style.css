@@ -101,10 +101,3 @@ button:focus-visible {
   }
 }
 
-/* Listen-together pure mode: only the music stays. */
-body.pure-mode .title-container,
-body.pure-mode .footer,
-body.pure-mode .lyrics-panel,
-body.pure-mode .player-toggles {
-  display: none !important;
-}
